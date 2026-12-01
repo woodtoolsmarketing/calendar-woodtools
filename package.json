@@ -1,12 +1,13 @@
 {
   "name": "calendario-interactive",
-  "version": "1.6.1",
+  "version": "1.8.0",
   "description": "Calendario interactivo de tareas y programación de contenido para WoodTools",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win",
-    "publicar": "electron-builder --win --publish always"
+    "publicar": "electron-builder --win --publish always",
+    "importar-reporte": "node tools/importar-reporte.js"
   },
   "author": "WoodTools",
   "license": "MIT",
@@ -51,7 +52,8 @@
   },
   "devDependencies": {
     "electron": "^42.4.0",
-    "electron-builder": "^26.15.3"
+    "electron-builder": "^26.15.3",
+    "xlsx": "^0.18.5"
   },
   "dependencies": {
     "chart.js": "^4.6.1",

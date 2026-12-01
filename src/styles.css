@@ -545,6 +545,37 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .hist-trow .hist-tb { display: none; }
 }
 
+/* ---- Reportes de campañas ---- */
+.rep-filters { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12px; }
+.rep-tabgroup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rep-tablabel { font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .03em; margin-right: 2px; }
+.rep-tab { background: var(--bg-3); border: 1px solid var(--line); color: var(--text-dim); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; cursor: pointer; transition: all .12s; }
+.rep-tab:hover { background: #2c3242; color: var(--text); }
+.rep-tab.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.rep-compare-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 10px; font-size: 13px; color: var(--text-dim); }
+.rep-compare-bar select { background: var(--bg-3); border: 1px solid var(--line); color: var(--text); border-radius: 7px; padding: 5px 8px; margin-left: 4px; }
+.rep-detail { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.rep-drow { display: grid; grid-template-columns: 64px 1.6fr 110px 104px 78px 1.3fr; gap: 8px; align-items: center; padding: 7px 12px; font-size: 12.5px; border-top: 1px solid var(--line); }
+.rep-drow:first-child { border-top: none; }
+.rep-dhead { background: var(--bg-3); color: var(--text-dim); font-size: 11px; text-transform: uppercase; letter-spacing: .03em; }
+.rep-dc-mes { color: var(--text-dim); }
+.rep-dc-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rep-dc-num { text-align: right; font-variant-numeric: tabular-nums; }
+.rep-dc-res { color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rep-chip { background: var(--bg-2); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: 11px; color: var(--text-dim); white-space: nowrap; }
+@media (max-width: 720px) {
+  .rep-drow { grid-template-columns: 1.6fr 96px 74px; }
+  .rep-dc-mes, .rep-dc-res { display: none; }
+}
+
+/* ---- Tablero (todo): pestañas Resumen / Historial / Reportes ---- */
+.dash-tabs { display: flex; gap: 4px; margin: -4px 0 14px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 3; }
+.dash-tab { background: transparent; border: none; border-bottom: 2px solid transparent; color: var(--text-dim); padding: 10px 16px; font-size: 14px; font-weight: 600; cursor: pointer; margin-bottom: -1px; white-space: nowrap; }
+.dash-tab:hover { color: var(--text); }
+.dash-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.dash-actions { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+@media (max-width: 620px) { .dash-tab { padding: 10px 10px; font-size: 13px; } }
+
 /* Promocionar una publicación (Fase 3) */
 .ads-boost { background: var(--bg-3); border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .ads-boost .field-row { display: flex; gap: 12px; flex-wrap: wrap; }

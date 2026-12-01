@@ -35,9 +35,6 @@
       <button id="btnDash" class="btn-ghost">
         <span>📊 Tablero (todo)</span>
       </button>
-      <button id="btnHist" class="btn-ghost">
-        <span>📅 Historial</span>
-      </button>
 
       <div class="legend">
         <div class="legend-title">Importancia</div>
@@ -749,11 +746,19 @@
   <div id="dashModal" class="modal-backdrop" hidden>
     <div class="modal modal-wide">
       <div class="modal-head">
-        <h2>📊 Tablero — Todo tu marketing (últimos 30 días)</h2>
+        <h2>📊 Tablero — Todo tu marketing</h2>
         <button id="dashX" class="icon-btn" title="Cerrar">✕</button>
       </div>
       <div class="modal-body">
-        <div id="dashLoading" class="hint">Cargando datos de los canales…</div>
+        <div class="dash-tabs" id="dashTabs">
+          <button type="button" class="dash-tab active" data-tab="resumen">📊 Resumen (30 días)</button>
+          <button type="button" class="dash-tab" data-tab="historial">📅 Historial</button>
+          <button type="button" class="dash-tab" data-tab="reportes">📈 Reportes</button>
+        </div>
+        <!-- ===== PESTAÑA RESUMEN (últimos 30 días) ===== -->
+        <div class="dash-panel" id="dashPanelResumen">
+          <div class="dash-actions"><div class="spacer"></div><button type="button" id="dashRefresh" class="btn-ghost">🔄 Actualizar</button></div>
+          <div id="dashLoading" class="hint">Cargando datos de los canales…</div>
         <div id="dashContent" hidden>
           <div id="dashStats" class="ads-report-stats"></div>
           <div class="ads-report-grid">
@@ -766,24 +771,17 @@
           <div id="dashFunnel"></div>
           <p class="hint" id="dashNote"></p>
         </div>
-      </div>
-      <div class="modal-foot">
-        <div class="spacer"></div>
-        <button type="button" id="dashRefresh" class="btn-ghost">🔄 Actualizar</button>
-        <button type="button" id="dashClose" class="btn-primary">Cerrar</button>
-      </div>
-    </div>
-  </div>
+        </div>
 
-  <!-- ===================== MODAL HISTORIAL / COMPARATIVA ===================== -->
-  <div id="histModal" class="modal-backdrop" hidden>
-    <div class="modal modal-wide">
-      <div class="modal-head">
-        <h2>📅 Historial — Comparativa por período</h2>
-        <button id="histX" class="icon-btn" title="Cerrar">✕</button>
-      </div>
-      <div class="modal-body">
-        <div id="histPeriods" class="hist-periods">
+        <!-- ===== PESTAÑA HISTORIAL ===== -->
+        <div class="dash-panel" id="dashPanelHistorial" hidden>
+          <div class="dash-actions">
+            <button type="button" id="histOpenSheet" class="btn-ghost" title="Abrir la hoja de cálculo (.csv) en Excel / Google Sheets">📄 Abrir hoja</button>
+            <button type="button" id="histRebuild" class="btn-ghost" title="Traer de Meta y Google el historial de meses anteriores">⟲ Reconstruir</button>
+            <div class="spacer"></div>
+            <button type="button" id="histUpdate" class="btn-ghost">🔄 Actualizar</button>
+          </div>
+          <div id="histPeriods" class="hist-periods">
           <button class="hist-period-btn" data-period="anio">Año</button>
           <button class="hist-period-btn" data-period="semestre">Medio año</button>
           <button class="hist-period-btn" data-period="trimestre">Trimestre</button>
@@ -822,13 +820,72 @@
 
           <p class="hint" id="histNote"></p>
         </div>
+        </div>
+
+        <!-- ===== PESTAÑA REPORTES ===== -->
+        <div class="dash-panel" id="dashPanelReportes" hidden>
+          <div class="dash-actions"><div class="spacer"></div><button type="button" id="repRefresh" class="btn-ghost">🔄 Actualizar</button></div>
+          <div class="rep-filters">
+          <div class="rep-tabgroup" id="repAccountTabs">
+            <span class="rep-tablabel">Cuenta</span>
+            <button type="button" class="rep-tab active" data-account="">Ambas</button>
+            <button type="button" class="rep-tab" data-account="WT">WT</button>
+            <button type="button" class="rep-tab" data-account="Shark">Shark</button>
+          </div>
+          <div class="rep-tabgroup" id="repChannelTabs">
+            <span class="rep-tablabel">Canal</span>
+            <button type="button" class="rep-tab active" data-canal="">Todos</button>
+            <button type="button" class="rep-tab" data-canal="meta">Meta</button>
+            <button type="button" class="rep-tab" data-canal="instagram">Instagram</button>
+            <button type="button" class="rep-tab" data-canal="whatsapp">WhatsApp</button>
+            <button type="button" class="rep-tab" data-canal="mercadolibre">Mercado Libre</button>
+          </div>
+        </div>
+
+        <div id="repLoading" class="hint">Cargando reportes…</div>
+        <div id="repEmpty" class="hist-empty" hidden></div>
+        <div id="repContent" hidden>
+          <div id="repStats" class="ads-report-stats"></div>
+
+          <div class="section-title section-gap">Por mes</div>
+          <div id="repMetricTabs" class="hist-metric-tabs">
+            <button type="button" class="hist-metric-btn active" data-metric="spendARS">Gasto</button>
+            <button type="button" class="hist-metric-btn" data-metric="impresiones">Impresiones</button>
+            <button type="button" class="hist-metric-btn" data-metric="alcance">Alcance</button>
+            <button type="button" class="hist-metric-btn" data-metric="campaigns"># Campañas</button>
+          </div>
+          <div class="ads-chart-box ads-chart-wide"><canvas id="repChartMonth" height="150"></canvas></div>
+
+          <div class="ads-report-grid">
+            <div class="ads-chart-box"><div class="ads-chart-title">Gasto por canal</div><canvas id="repChartChannel" height="200"></canvas></div>
+            <div class="ads-chart-box"><div class="ads-chart-title">Gasto por cuenta</div><canvas id="repChartAccount" height="200"></canvas></div>
+          </div>
+
+          <div class="section-title section-gap">Demografía <span class="hint" id="repDemoNote"></span></div>
+          <div class="ads-report-grid">
+            <div class="ads-chart-box"><div class="ads-chart-title">Género</div><canvas id="repChartGenero" height="190"></canvas></div>
+            <div class="ads-chart-box"><div class="ads-chart-title">Edad</div><canvas id="repChartEdad" height="190"></canvas></div>
+          </div>
+          <div class="ads-chart-box ads-chart-wide" id="repUbicBox" hidden><div class="ads-chart-title">Ubicación (top)</div><canvas id="repChartUbic" height="150"></canvas></div>
+
+          <div class="section-title section-gap">Comparar un mes vs. el resto</div>
+          <div class="rep-compare-bar">
+            <label>Mes: <select id="repCompareMonth"><option value="">— elegí un mes —</option></select></label>
+            <span id="repCompareNote" class="hint"></span>
+          </div>
+          <div id="repCompare"></div>
+
+          <div class="section-title section-gap">Detalle por campaña</div>
+          <div class="rep-compare-bar"><label>Mes: <select id="repDetailMonth"><option value="">Todos los meses</option></select></label></div>
+          <div id="repDetail" class="rep-detail"></div>
+
+          <p class="hint" id="repNote"></p>
+        </div>
+        </div>
       </div>
       <div class="modal-foot">
-        <button type="button" id="histOpenSheet" class="btn-ghost" title="Abrir la hoja de cálculo (.csv) en Excel / Google Sheets">📄 Abrir hoja</button>
-        <button type="button" id="histRebuild" class="btn-ghost" title="Traer de Meta y Google el historial de meses anteriores">⟲ Reconstruir</button>
         <div class="spacer"></div>
-        <button type="button" id="histUpdate" class="btn-ghost">🔄 Actualizar</button>
-        <button type="button" id="histClose" class="btn-primary">Cerrar</button>
+        <button type="button" id="dashClose" class="btn-primary">Cerrar</button>
       </div>
     </div>
   </div>

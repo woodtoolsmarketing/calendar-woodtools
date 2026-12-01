@@ -25,6 +25,8 @@ const consultas = require('./integrations/consultas');
 const adsStore = require('./adsStore');
 const history = require('./integrations/history');
 const historyStore = require('./integrations/historyStore');
+const reportes = require('./integrations/reportes');
+const reportesStore = require('./integrations/reportesStore');
 
 const APP_ID = 'com.woodtools.calendario';
 const ICON_PATH = path.join(__dirname, 'assets', 'icon.png');
@@ -2730,6 +2732,51 @@ ipcMain.handle('hist:open', async () => {
     const err = await shell.openPath(file);
     if (err) return { ok: false, error: err };
     return { ok: true, filePath: file };
+  } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+});
+
+// ============================================================================
+// Reportes de campañas — datos importados del Excel (local) + agregación/comparación.
+// Store: userData/reportes-data.json (nunca al repo público). Import: tools/importar-reporte.js
+// ============================================================================
+
+// Estado: ¿hay datos importados? ¿qué meses hay por cuenta?
+ipcMain.handle('rep:status', () => {
+  const s = reportesStore.read();
+  const all = s.campaigns.concat(s.live);
+  const accounts = {};
+  for (const acc of ['WT', 'Shark']) {
+    const mt = reportes.monthlyTotals(all, { account: acc });
+    accounts[acc] = {
+      campaigns: all.filter((c) => c.account === acc).length,
+      months: mt.map((m) => ({ monthNum: m.monthNum, mes: m.mes })),
+    };
+  }
+  return { ok: true, source: s.source, importedAt: s.importedAt, liveUpdatedAt: s.liveUpdatedAt, total: all.length, hasData: all.length > 0, accounts };
+});
+
+// Reporte: totales por mes + por canal + por cuenta, comparación "mes vs. el resto", y detalle por campaña.
+// payload: { account?: 'WT'|'Shark'|null(ambas), canal?: string|null, compareMonth?: 1..12 }
+ipcMain.handle('rep:getReport', (_e, payload) => {
+  try {
+    const p = payload || {};
+    const account = (p.account === 'WT' || p.account === 'Shark') ? p.account : null; // null = ambas
+    const canal = p.canal || null;
+    const all = reportesStore.allCampaigns();
+    const filter = {};
+    if (account) filter.account = account;
+    if (canal) filter.canal = canal;
+    const monthly = reportes.monthlyTotals(all, filter);
+    const channels = reportes.channelTotals(all, account ? { account } : {});
+    const accounts = reportes.accountTotals(all, {});
+    const demographics = reportes.aggregateDemographics(all, filter);
+    const years = new Set(monthly.map((m) => m.year).filter(Boolean));
+    const multiYear = years.size > 1;
+    const months = monthly.map((m) => ({ key: m.key, year: m.year, monthNum: m.monthNum, mes: m.mes, label: (multiYear && m.year) ? (m.mes + ' ' + m.year) : m.mes }));
+    // compareMonth = clave de período (p.ej. '2026-3'); devuelve null si no existe en el filtro actual.
+    const comparison = p.compareMonth ? reportes.compareMonthVsRest(all, String(p.compareMonth), filter) : null;
+    const records = all.filter((c) => reportes.matches(c, filter)); // mismo filtro que los agregados
+    return { ok: true, account, canal, monthly, channels, accounts, demographics, comparison, months, multiYear, records };
   } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
 });
 

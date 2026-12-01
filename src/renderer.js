@@ -2181,23 +2181,27 @@ function wire() {
   $('#gadsRefreshBtn').onclick = () => renderGadsOverview();
   $('#gadsDisconnectBtn').onclick = disconnectGads;
   $('#gadsCampaigns').addEventListener('click', onGadsCampaignClick);
-  // Tablero unificado
-  $('#btnDash').onclick = () => openDash();
+  // Tablero (todo) unificado: Resumen + Historial + Reportes en pestañas
+  $('#btnDash').onclick = () => openDash('resumen');
   $('#dashX').onclick = closeDash;
   $('#dashClose').onclick = closeDash;
-  $('#dashRefresh').onclick = () => renderDash();
   closeOnBackdrop('#dashModal', closeDash);
-  // Historial / Comparativa
-  $('#btnHist').onclick = () => openHist();
-  $('#histX').onclick = closeHist;
-  $('#histClose').onclick = closeHist;
-  closeOnBackdrop('#histModal', closeHist);
+  $('#dashTabs').addEventListener('click', onDashTabClick);
+  $('#dashRefresh').onclick = () => renderDash();
+  // Pestaña Historial
   $('#histUpdate').onclick = () => histUpdateNow();
   $('#histRebuild').onclick = () => histRebuildNow();
   $('#histOpenSheet').onclick = () => histOpenSheet();
   $('#histApplyCustom').onclick = () => { histState.from = $('#histFrom').value; histState.to = $('#histTo').value; renderHist(); };
   $('#histPeriods').addEventListener('click', onHistPeriodClick);
   $('#histMetricTabs').addEventListener('click', onHistMetricClick);
+  // Pestaña Reportes
+  $('#repRefresh').onclick = () => renderRep();
+  $('#repAccountTabs').addEventListener('click', onRepAccountClick);
+  $('#repChannelTabs').addEventListener('click', onRepChannelClick);
+  $('#repMetricTabs').addEventListener('click', onRepMetricClick);
+  $('#repCompareMonth').onchange = onRepCompareMonthChange;
+  $('#repDetailMonth').onchange = onRepDetailMonthChange;
   $('#adsClose').onclick = closeAds;
   closeOnBackdrop('#adsModal', closeAds);
   $('#adsListBtn').onclick = () => adsListAccounts();
@@ -2293,7 +2297,6 @@ function wire() {
     else if (!$('#resultModal').hidden) closeResults();
     else if (!$('#gadsModal').hidden) closeGads();
     else if (!$('#dashModal').hidden) closeDash();
-    else if (!$('#histModal').hidden) closeHist();
     else if (!$('#adsModal').hidden) closeAds();
     else if (!$('#connModal').hidden) closeConnections();
     else if (!$('#modal').hidden) closeForm();
@@ -2462,8 +2465,21 @@ async function onGadsCampaignClick(e) {
 // ====================== TABLERO UNIFICADO (Meta + Google Ads + consultas/ventas) ======================
 let dashCharts = [];
 function destroyDashCharts() { for (const c of dashCharts) { try { c.destroy(); } catch (_) {} } dashCharts = []; }
-function openDash() { $('#dashModal').hidden = false; renderDash(); }
-function closeDash() { destroyDashCharts(); $('#dashModal').hidden = true; }
+const dashState = { tab: 'resumen' };
+function openDash(tab) { $('#dashModal').hidden = false; setDashTab(tab || dashState.tab || 'resumen'); }
+function closeDash() { destroyDashCharts(); destroyHistCharts(); destroyRepCharts(); $('#dashModal').hidden = true; }
+function onDashTabClick(e) { const b = e.target.closest('.dash-tab'); if (b) setDashTab(b.dataset.tab); }
+function setDashTab(tab) {
+  if (tab !== 'resumen' && tab !== 'historial' && tab !== 'reportes') tab = 'resumen';
+  dashState.tab = tab;
+  $$('#dashTabs .dash-tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === tab));
+  $('#dashPanelResumen').hidden = tab !== 'resumen';
+  $('#dashPanelHistorial').hidden = tab !== 'historial';
+  $('#dashPanelReportes').hidden = tab !== 'reportes';
+  if (tab === 'resumen') renderDash();
+  else if (tab === 'historial') { histShowSaveWarning(false); renderHist(); }
+  else renderRep();
+}
 async function renderDash() {
   $('#dashContent').hidden = true;
   $('#dashLoading').hidden = false; $('#dashLoading').textContent = 'Cargando datos de los canales…';
@@ -2549,8 +2565,7 @@ function destroyHistCharts() { for (const c of histCharts) { try { c.destroy(); 
 const histState = { period: 'mes', metric: 'gasto', from: '', to: '', data: null };
 const HIST_METRIC_NAME = { gasto: 'del gasto', impresiones: 'de impresiones', clics: 'de clics', consultas: 'de consultas' };
 
-function openHist() { $('#histModal').hidden = false; histShowSaveWarning(false); renderHist(); }
-function closeHist() { destroyHistCharts(); $('#histModal').hidden = true; }
+// Historial vive como pestaña del Tablero (todo); se abre con openDash('historial') / setDashTab.
 function histShowSaveWarning(show) {
   const w = $('#histWarn');
   if (show) { w.innerHTML = '⚠️ No se pudo guardar el historial. Si tenés la hoja abierta en Excel, <strong>cerrala</strong> y reintentá.'; w.hidden = false; }
@@ -2589,7 +2604,7 @@ async function renderHist() {
   if (histState.period === 'custom') { payload.from = histState.from; payload.to = histState.to; }
   let res;
   try { res = await window.api.histComparison(payload); } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
-  if ($('#histModal').hidden) return;
+  if ($('#dashModal').hidden) return;
   $('#histLoading').hidden = true;
   if (!res || !res.ok) {
     $('#histEmpty').hidden = false;
@@ -2757,6 +2772,199 @@ async function histRebuildNow() {
 async function histOpenSheet() {
   try { const r = await window.api.histOpen(); if (r && !r.ok) console.error('[hist] abrir hoja:', r.error); } catch (e) { console.error('[hist] abrir hoja:', e && e.message); }
 }
+
+// ====================== REPORTES DE CAMPAÑAS ======================
+// Datos importados del Excel (local) + agregación/comparación "mes vs. el resto".
+// Reutiliza adsStatCard/adsMoney/adsInt/adsChartOpts/histDeltaChip/escapeHtml.
+const repChartObjs = {};
+function killRepChart(k) { if (repChartObjs[k]) { try { repChartObjs[k].destroy(); } catch (_) {} repChartObjs[k] = null; } }
+function destroyRepCharts() { for (const k of Object.keys(repChartObjs)) killRepChart(k); }
+const repState = { account: '', canal: '', metric: 'spendARS', compareMonth: '', detailMonth: '', data: null };
+const REP_MES3 = ['', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+const REP_COLORS = ['#4c8bf5', '#E84A6F', '#2EC4B6', '#E9B949', '#B87333', '#9b8cff', '#6ee7d8'];
+function repCap(s) { s = String(s || ''); return s ? s[0].toUpperCase() + s.slice(1) : s; }
+
+// Reportes vive como pestaña del Tablero (todo); se abre con openDash('reportes') / setDashTab.
+
+function onRepAccountClick(e) { const b = e.target.closest('.rep-tab'); if (!b) return; repState.account = b.dataset.account || ''; $$('#repAccountTabs .rep-tab').forEach((x) => x.classList.toggle('active', x === b)); renderRep(); }
+function onRepChannelClick(e) { const b = e.target.closest('.rep-tab'); if (!b) return; repState.canal = b.dataset.canal || ''; $$('#repChannelTabs .rep-tab').forEach((x) => x.classList.toggle('active', x === b)); renderRep(); }
+function onRepMetricClick(e) { const b = e.target.closest('.hist-metric-btn'); if (!b) return; repState.metric = b.dataset.metric || 'spendARS'; $$('#repMetricTabs .hist-metric-btn').forEach((x) => x.classList.toggle('active', x === b)); if (repState.data) renderRepMonthChart(repState.data); }
+
+// clave de período (año-mes) de un registro — coincide con reportes.periodKey del backend
+function repPeriodKey(r) { return `${r.year || ''}-${r.monthNum}`; }
+async function repFetch() {
+  return window.api.repGetReport({
+    account: repState.account || null,
+    canal: repState.canal || null,
+    compareMonth: repState.compareMonth || null, // clave de período (string)
+  });
+}
+async function renderRep() {
+  $('#repContent').hidden = true; $('#repEmpty').hidden = true; $('#repLoading').hidden = false;
+  destroyRepCharts();
+  let res;
+  try { res = await repFetch(); } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
+  if ($('#dashModal').hidden) return;
+  $('#repLoading').hidden = true;
+  if (!res || !res.ok) { $('#repEmpty').hidden = false; $('#repEmpty').innerHTML = '⚠️ ' + escapeHtml((res && res.error) || 'No se pudo cargar el reporte.'); return; }
+  if (!res.monthly || !res.monthly.length) {
+    $('#repEmpty').hidden = false;
+    $('#repEmpty').innerHTML = 'Todavía no hay datos de reportes. Importá el Excel una vez con <code>node tools/importar-reporte.js "&lt;ruta del Excel&gt;.xlsx"</code> y volvé a abrir Reportes.';
+    return;
+  }
+  repState.data = res;
+  renderRepStats(res);
+  renderRepMonthChart(res);
+  renderRepChannelChart(res);
+  renderRepAccountChart(res);
+  renderRepDemographics(res);
+  fillRepMonthSelectors(res);
+  renderRepCompare(res);
+  renderRepDetail(res);
+  $('#repNote').innerHTML = ['El alcance sumado entre campañas es aproximado (puede contar personas repetidas).',
+    'Las campañas en U$D (mensajes de WhatsApp) se cuentan aparte para no mezclar monedas.']
+    .map((n) => '• ' + escapeHtml(n)).join('<br>');
+  $('#repContent').hidden = false;
+}
+
+function repSumMonthly(monthly) {
+  return monthly.reduce((a, m) => {
+    a.spendARS += m.spendARS; a.spendUSD += m.spendUSD; a.impresiones += m.impresiones; a.alcance += m.alcance; a.campaigns += m.campaigns;
+    for (const k of Object.keys(m.resultados || {})) a.res[k] = (a.res[k] || 0) + m.resultados[k];
+    return a;
+  }, { spendARS: 0, spendUSD: 0, impresiones: 0, alcance: 0, campaigns: 0, res: {} });
+}
+function renderRepStats(res) {
+  const t = repSumMonthly(res.monthly);
+  const cards = [
+    adsStatCard('Gasto (ARS)', adsMoney(t.spendARS, 'ARS')),
+    adsStatCard('Impresiones', adsInt(t.impresiones)),
+    adsStatCard('Alcance ~', adsInt(t.alcance)),
+    adsStatCard('Campañas', adsInt(t.campaigns)),
+  ];
+  const resTop = Object.entries(t.res).sort((a, b) => b[1] - a[1]).slice(0, 2);
+  for (const [tipo, n] of resTop) cards.push(adsStatCard(repCap(tipo), adsInt(n)));
+  if (t.spendUSD) cards.push(adsStatCard('Gasto (U$D)', 'U$D ' + adsInt(t.spendUSD)));
+  $('#repStats').innerHTML = cards.join('');
+}
+
+function renderRepMonthChart(res) {
+  killRepChart('month');
+  if (typeof Chart === 'undefined') return;
+  const metric = repState.metric || 'spendARS';
+  const labels = res.monthly.map((m) => { const b = REP_MES3[m.monthNum] || m.mes; return (res.multiYear && m.year) ? b + " '" + String(m.year).slice(2) : b; });
+  const data = res.monthly.map((m) => m[metric] || 0);
+  repChartObjs.month = new Chart($('#repChartMonth'), {
+    type: 'bar',
+    data: { labels, datasets: [{ data, backgroundColor: '#4c8bf5', borderRadius: 4 }] },
+    options: adsChartOpts(),
+  });
+}
+function renderRepChannelChart(res) {
+  killRepChart('channel');
+  if (typeof Chart === 'undefined' || !res.channels || !res.channels.length) return;
+  repChartObjs.channel = new Chart($('#repChartChannel'), {
+    type: 'doughnut',
+    data: { labels: res.channels.map((c) => c.canalLabel || c.canal), datasets: [{ data: res.channels.map((c) => c.spendARS), backgroundColor: REP_COLORS, borderColor: '#1b1e26', borderWidth: 2 }] },
+    options: adsChartOpts('pie'),
+  });
+}
+function renderRepAccountChart(res) {
+  killRepChart('account');
+  if (typeof Chart === 'undefined' || !res.accounts) return;
+  repChartObjs.account = new Chart($('#repChartAccount'), {
+    type: 'doughnut',
+    data: { labels: res.accounts.map((a) => a.account), datasets: [{ data: res.accounts.map((a) => a.spendARS), backgroundColor: ['#4c8bf5', '#E84A6F'], borderColor: '#1b1e26', borderWidth: 2 }] },
+    options: adsChartOpts('pie'),
+  });
+}
+
+function renderRepDemographics(res) {
+  killRepChart('genero'); killRepChart('edad'); killRepChart('ubic');
+  const d = res.demographics || {};
+  const hasAny = d.genero || (d.edad && d.edad.length) || (d.ubicacion && d.ubicacion.length);
+  const note = $('#repDemoNote');
+  if (note) note.textContent = hasAny ? '(ponderada por impresiones)' : '(sin datos demográficos para este filtro)';
+  if (typeof Chart === 'undefined') return;
+  if (d.genero) {
+    repChartObjs.genero = new Chart($('#repChartGenero'), {
+      type: 'doughnut',
+      data: { labels: ['Hombres', 'Mujeres'], datasets: [{ data: [d.genero.hombres || 0, d.genero.mujeres || 0], backgroundColor: ['#4c8bf5', '#E84A6F'], borderColor: '#1b1e26', borderWidth: 2 }] },
+      options: adsChartOpts('pie'),
+    });
+  }
+  if (d.edad && d.edad.length) {
+    repChartObjs.edad = new Chart($('#repChartEdad'), {
+      type: 'bar',
+      data: { labels: d.edad.map((e) => e.bucket), datasets: [{ data: d.edad.map((e) => Number((e.pct || 0).toFixed(1))), backgroundColor: '#2EC4B6', borderRadius: 4 }] },
+      options: adsChartOpts(),
+    });
+  }
+  const ubicBox = $('#repUbicBox');
+  if (d.ubicacion && d.ubicacion.length) {
+    if (ubicBox) ubicBox.hidden = false;
+    repChartObjs.ubic = new Chart($('#repChartUbic'), {
+      type: 'bar',
+      data: { labels: d.ubicacion.map((u) => u.lugar), datasets: [{ data: d.ubicacion.map((u) => Number((u.pct || 0).toFixed(1))), backgroundColor: '#E9B949', borderRadius: 4 }] },
+      options: adsChartOpts('horizontal'),
+    });
+  } else if (ubicBox) { ubicBox.hidden = true; }
+}
+
+function fillRepMonthSelectors(res) {
+  const valid = new Set(res.months.map((m) => m.key));
+  // Reconciliar estado: si el período elegido ya no está en el filtro actual, resetear
+  // (evita comparación/detalle "fantasma" con el <select> en blanco).
+  if (repState.compareMonth && !valid.has(repState.compareMonth)) { repState.compareMonth = ''; res.comparison = null; }
+  if (repState.detailMonth && !valid.has(repState.detailMonth)) repState.detailMonth = '';
+  const opts = res.months.map((m) => `<option value="${escapeHtml(m.key)}">${escapeHtml(m.label || m.mes)}</option>`).join('');
+  const s1 = $('#repCompareMonth'); s1.innerHTML = '<option value="">— elegí un mes —</option>' + opts; s1.value = repState.compareMonth || '';
+  const s2 = $('#repDetailMonth'); s2.innerHTML = '<option value="">Todos los meses</option>' + opts; s2.value = repState.detailMonth || '';
+}
+
+function repCompareRow(label, target, restAvg, d, dir, money, cur) {
+  const fmt = money ? (n) => (cur === 'USD' ? 'U$D ' + adsInt(n) : adsMoney(n, 'ARS')) : (n) => adsInt(Math.round(n));
+  return `<div class="hist-trow"><span class="hist-tl">${escapeHtml(label)}</span><span class="hist-ta">${fmt(target)}</span><span class="hist-tb">${fmt(restAvg)}</span><span class="hist-tdd">${histDeltaChip(d, dir)}</span></div>`;
+}
+function renderRepCompare(res) {
+  const c = res.comparison;
+  if (!c) { $('#repCompare').innerHTML = '<span class="hint">Elegí un mes arriba para compararlo contra el promedio de los demás.</span>'; $('#repCompareNote').textContent = ''; return; }
+  const mes = (res.multiYear && c.target.year) ? (c.target.mes + ' ' + c.target.year) : (c.target.mes || ('Mes ' + c.target.monthNum));
+  $('#repCompareNote').textContent = `${mes} vs. promedio de los otros ${c.restAvg.months} períodos (${mes} no entra en el promedio)`;
+  const rows = [repCompareRow('Gasto (ARS)', c.target.spendARS, c.restAvg.spendARS, c.deltas.spendARS, 'neutral', true)];
+  if (c.target.spendUSD || c.restAvg.spendUSD) rows.push(repCompareRow('Gasto (U$D)', c.target.spendUSD, c.restAvg.spendUSD, c.deltas.spendUSD, 'neutral', true, 'USD'));
+  rows.push(repCompareRow('Impresiones', c.target.impresiones, c.restAvg.impresiones, c.deltas.impresiones, 'up', false));
+  rows.push(repCompareRow('Alcance ~', c.target.alcance, c.restAvg.alcance, c.deltas.alcance, 'up', false));
+  for (const [tipo, d] of Object.entries(c.deltas.resultados || {})) rows.push(repCompareRow(repCap(tipo), d.target, d.restAvg, d, 'up', false));
+  $('#repCompare').innerHTML = `<div class="hist-table"><div class="hist-trow hist-thead"><span class="hist-tl">Métrica</span><span class="hist-ta">${escapeHtml(mes)}</span><span class="hist-tb">Prom. resto</span><span class="hist-tdd">Δ</span></div>${rows.join('')}</div>`;
+}
+async function onRepCompareMonthChange() {
+  repState.compareMonth = $('#repCompareMonth').value;
+  if (!repState.data) return;
+  try { const res = await repFetch(); if (res && res.ok) { repState.data.comparison = res.comparison; renderRepCompare(repState.data); } } catch (_) {}
+}
+
+function renderRepDetail(res) {
+  const key = repState.detailMonth || null;
+  let recs = (res.records || []).slice();
+  if (key) recs = recs.filter((r) => repPeriodKey(r) === key);
+  recs.sort((a, b) => ((a.year || 0) - (b.year || 0)) || (a.monthNum - b.monthNum) || ((b.spend || 0) - (a.spend || 0)));
+  if (!recs.length) { $('#repDetail').innerHTML = '<span class="hint">Sin campañas para ese filtro.</span>'; return; }
+  const head = `<div class="rep-drow rep-dhead"><span class="rep-dc-mes">Mes</span><span class="rep-dc-name">Campaña</span><span class="rep-dc-canal">Canal</span><span class="rep-dc-num">Gasto</span><span class="rep-dc-num">Impres.</span><span class="rep-dc-res">Resultado</span></div>`;
+  const rows = recs.map((r) => {
+    const gasto = r.spend != null ? (r.currency === 'USD' ? 'U$D ' + adsInt(r.spend) : adsMoney(r.spend, 'ARS')) : '—';
+    return `<div class="rep-drow">
+      <span class="rep-dc-mes">${escapeHtml(r.mes || '')}</span>
+      <span class="rep-dc-name" title="${escapeHtml(r.nombre || '')}">${escapeHtml(r.nombre || '(sin nombre)')}</span>
+      <span class="rep-dc-canal"><span class="rep-chip">${escapeHtml(r.canalLabel || r.canal)}</span></span>
+      <span class="rep-dc-num">${gasto}</span>
+      <span class="rep-dc-num">${r.impresiones != null ? adsInt(r.impresiones) : '—'}</span>
+      <span class="rep-dc-res">${escapeHtml(r.resultadoRaw || r.objetivo || '')}</span>
+    </div>`;
+  }).join('');
+  $('#repDetail').innerHTML = head + rows;
+}
+function onRepDetailMonthChange() { repState.detailMonth = $('#repDetailMonth').value; if (repState.data) renderRepDetail(repState.data); }
 
 let adsPlatformFilter = 'all';
 let adsLastOverview = null;

@@ -66,6 +66,10 @@ contextBridge.exposeInMainWorld('api', {
   histRebuild: (payload) => ipcRenderer.invoke('hist:rebuild', payload),
   histOpen: () => ipcRenderer.invoke('hist:open'),
 
+  // Reportes de campañas (datos locales importados del Excel + en vivo)
+  repStatus: () => ipcRenderer.invoke('rep:status'),
+  repGetReport: (payload) => ipcRenderer.invoke('rep:getReport', payload),
+
   // App
   openExternal: (url) => ipcRenderer.invoke('app:openExternal', url),
   getAppInfo: () => ipcRenderer.invoke('app:info'),
