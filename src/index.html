@@ -4,6 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Calendario WoodTools</title>
+  <meta name="color-scheme" content="dark light" />
+  <script>
+    // Aplica el tema guardado antes del primer pintado (evita parpadeo claro/oscuro)
+    try { if (localStorage.getItem('cal-theme') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}
+  </script>
   <link rel="stylesheet" href="styles.css" />
   <!-- FullCalendar (bundle global, queda offline tras npm install) -->
   <script src="../node_modules/fullcalendar/index.global.min.js"></script>
@@ -19,21 +24,29 @@
           <div class="brand-title">Calendario</div>
           <div class="brand-sub">WoodTools</div>
         </div>
+        <button id="btnTheme" type="button" class="theme-toggle" title="Cambiar tema (claro / oscuro)" aria-label="Cambiar tema claro u oscuro">
+          <svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+          <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        </button>
       </div>
 
       <button id="btnNew" class="btn-primary">+ Nueva tarea</button>
-      <button id="btnConnections" class="btn-ghost">
-        <span>⚙ Conexiones (redes)</span>
+      <button id="btnConnections" class="nav-item">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        <span class="nav-label">Conexiones (redes)</span>
         <span id="connAlertDot" class="conn-dot" hidden></span>
       </button>
-      <button id="btnAds" class="btn-ghost">
-        <span>📊 Publicidad (Meta Ads)</span>
+      <button id="btnAds" class="nav-item">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>
+        <span class="nav-label">Publicidad (Meta Ads)</span>
       </button>
-      <button id="btnGads" class="btn-ghost">
-        <span>🔵 Google Ads</span>
+      <button id="btnGads" class="nav-item">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>
+        <span class="nav-label">Google Ads</span>
       </button>
-      <button id="btnDash" class="btn-ghost">
-        <span>📊 Tablero (todo)</span>
+      <button id="btnDash" class="nav-item">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        <span class="nav-label">Tablero (todo)</span>
       </button>
 
       <div class="legend">
@@ -868,6 +881,30 @@
           </div>
           <div class="ads-chart-box ads-chart-wide" id="repUbicBox" hidden><div class="ads-chart-title">Ubicación (top)</div><canvas id="repChartUbic" height="150"></canvas></div>
 
+          <!-- Mercado Libre: inversión vs ingresos + ROAS -->
+          <div id="repMLBox" hidden>
+            <div class="section-title section-gap">Mercado Libre <span class="hint">· inversión, ingresos y retorno</span></div>
+            <div id="repMLStats" class="ads-report-stats"></div>
+            <div class="ads-chart-box ads-chart-wide"><canvas id="repChartML" height="150"></canvas></div>
+          </div>
+
+          <!-- Embudo de WhatsApp -->
+          <div id="repWABox" hidden>
+            <div class="section-title section-gap">Embudo de WhatsApp <span class="hint">· mensajes (U$D)</span></div>
+            <div id="repWAStats" class="ads-report-stats"></div>
+            <div class="ads-chart-box ads-chart-wide"><div id="repWAFunnel" class="rep-funnel"></div></div>
+          </div>
+
+          <!-- Redes orgánicas -->
+          <div id="repOrgBox" hidden>
+            <div class="section-title section-gap">Redes orgánicas <span class="hint" id="repOrgNote"></span></div>
+            <div id="repOrgStats" class="ads-report-stats"></div>
+            <div class="ads-report-grid">
+              <div class="ads-chart-box"><div class="ads-chart-title">Seguidores sumados por mes</div><canvas id="repChartOrg" height="200"></canvas></div>
+              <div class="ads-chart-box"><div class="ads-chart-title">Alcance orgánico por mes</div><canvas id="repChartOrgReach" height="200"></canvas></div>
+            </div>
+          </div>
+
           <div class="section-title section-gap">Comparar un mes vs. el resto</div>
           <div class="rep-compare-bar">
             <label>Mes: <select id="repCompareMonth"><option value="">— elegí un mes —</option></select></label>
@@ -875,8 +912,14 @@
           </div>
           <div id="repCompare"></div>
 
-          <div class="section-title section-gap">Detalle por campaña</div>
-          <div class="rep-compare-bar"><label>Mes: <select id="repDetailMonth"><option value="">Todos los meses</option></select></label></div>
+          <div class="section-title section-gap">Detalle</div>
+          <div class="rep-compare-bar">
+            <div class="rep-tabgroup" id="repDetailViewTabs">
+              <button type="button" class="rep-tab active" data-detailview="campaign">Por campaña</button>
+              <button type="button" class="rep-tab" data-detailview="month">Por mes (estilo Excel)</button>
+            </div>
+            <label>Mes: <select id="repDetailMonth"><option value="">Todos los meses</option></select></label>
+          </div>
           <div id="repDetail" class="rep-detail"></div>
 
           <p class="hint" id="repNote"></p>

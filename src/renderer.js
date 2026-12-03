@@ -648,8 +648,8 @@ async function deleteTemplate() {
 function renderLists() {
   const pend = $('#listPendientes');
   const done = $('#listRealizadas');
-  pend.innerHTML = '';
-  done.innerHTML = '';
+  pend.replaceChildren();
+  done.replaceChildren();
 
   const now = new Date();
   const horizonStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -790,7 +790,7 @@ function renderFormPublishStatus() {
   const field = $('#pubStatusField');
   const box = $('#pubStatus');
   if (!field || !box) return;
-  box.innerHTML = '';
+  box.replaceChildren();
   const task = editingBase();
   let occKey = null;
   if (task) {
@@ -1193,7 +1193,7 @@ function tiktokPrivacyLabel(value) {
 function resetTiktokControls(saved) {
   const s = saved || {};
   const sel = $('#ttPrivacy');
-  sel.innerHTML = '';
+  sel.replaceChildren();
   sel.appendChild(new Option('— Elegí quién puede verlo —', ''));
   // Hasta que TikTok responda, se conserva la opción guardada
   if (s.privacyLevel) sel.appendChild(new Option(tiktokPrivacyLabel(s.privacyLevel), s.privacyLevel));
@@ -1249,7 +1249,7 @@ function tiktokConsent() {
 // Mensaje del bloque de TikTok con acciones opcionales ('retry' | 'conn')
 function setTtMessage(kind, text, actions = []) {
   const box = $('#ttMessage');
-  box.innerHTML = '';
+  box.replaceChildren();
   if (!kind) { box.className = 'conn-result'; return; }
   box.className = 'conn-result ' + kind;
   box.appendChild(elt('span', null, text));
@@ -1354,7 +1354,7 @@ function applyCreatorInfo(info) {
   const options = Array.isArray(info.privacyLevelOptions) ? info.privacyLevelOptions : [];
   const sel = $('#ttPrivacy');
   const current = sel.value;
-  sel.innerHTML = '';
+  sel.replaceChildren();
   sel.appendChild(new Option('— Elegí quién puede verlo —', ''));
   options.forEach((opt) => sel.appendChild(new Option(tiktokPrivacyLabel(opt), opt)));
   sel.value = options.includes(current) ? current : '';
@@ -1402,7 +1402,7 @@ function syncTiktokDisclosure() {
 
   // Declaración de consentimiento
   const decl = $('#ttDeclaration');
-  decl.innerHTML = '';
+  decl.replaceChildren();
   decl.appendChild(document.createTextNode('Al publicar, aceptás la '));
   decl.appendChild(linkTo(TIKTOK_MUSIC_URL, 'Declaración de confirmación de uso de música de TikTok'));
   if (branded) {
@@ -1502,7 +1502,7 @@ async function publishNow() {
 
 function showPublishResults(results) {
   const list = $('#resultList');
-  list.innerHTML = '';
+  list.replaceChildren();
   let needConn = false;
 
   if (!results.length) {
@@ -1762,7 +1762,7 @@ async function refreshStatusNow() {
 
 function renderStatusGrid() {
   const grid = $('#statusGrid');
-  grid.innerHTML = '';
+  grid.replaceChildren();
   CONN_PLATFORMS.forEach((p) => {
     const s = statusOf(p.key);
     const b = badgeFor(s, p.key);
@@ -2123,8 +2123,18 @@ function onConnModalClick(e) {
 // --------------------------------------------------------------------------
 // Eventos UI
 // --------------------------------------------------------------------------
+// Alterna el tema claro/oscuro y lo recuerda (lo aplica un script en el <head> al arrancar)
+function toggleTheme() {
+  const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+  const next = isLight ? 'dark' : 'light';
+  if (next === 'light') document.documentElement.setAttribute('data-theme', 'light');
+  else document.documentElement.removeAttribute('data-theme');
+  try { localStorage.setItem('cal-theme', next); } catch (_) {}
+}
+
 function wire() {
   $('#btnNew').onclick = () => openForm({ date: new Date() });
+  $('#btnTheme').onclick = toggleTheme;
   $('#modalClose').onclick = closeForm;
   closeOnBackdrop('#modal', closeForm);
   $('#btnSave').onclick = saveForm;
@@ -2202,6 +2212,7 @@ function wire() {
   $('#repMetricTabs').addEventListener('click', onRepMetricClick);
   $('#repCompareMonth').onchange = onRepCompareMonthChange;
   $('#repDetailMonth').onchange = onRepDetailMonthChange;
+  $('#repDetailViewTabs').addEventListener('click', onRepDetailViewClick);
   $('#adsClose').onclick = closeAds;
   closeOnBackdrop('#adsModal', closeAds);
   $('#adsListBtn').onclick = () => adsListAccounts();
@@ -2392,7 +2403,7 @@ async function renderGadsOverview() {
     setGadsView('overview');
     $('#gadsError').textContent = '⚠️ ' + ((ov && ov.error) || 'No se pudo leer Google Ads.');
     $('#gadsError').hidden = false;
-    $('#gadsTotals').innerHTML = ''; $('#gadsCampaigns').innerHTML = '';
+    $('#gadsTotals').replaceChildren(); $('#gadsCampaigns').replaceChildren();
     return;
   }
   setGadsView('overview');
@@ -2779,7 +2790,7 @@ async function histOpenSheet() {
 const repChartObjs = {};
 function killRepChart(k) { if (repChartObjs[k]) { try { repChartObjs[k].destroy(); } catch (_) {} repChartObjs[k] = null; } }
 function destroyRepCharts() { for (const k of Object.keys(repChartObjs)) killRepChart(k); }
-const repState = { account: '', canal: '', metric: 'spendARS', compareMonth: '', detailMonth: '', data: null };
+const repState = { account: '', canal: '', metric: 'spendARS', compareMonth: '', detailMonth: '', detailView: 'campaign', data: null };
 const REP_MES3 = ['', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const REP_COLORS = ['#4c8bf5', '#E84A6F', '#2EC4B6', '#E9B949', '#B87333', '#9b8cff', '#6ee7d8'];
 function repCap(s) { s = String(s || ''); return s ? s[0].toUpperCase() + s.slice(1) : s; }
@@ -2818,6 +2829,9 @@ async function renderRep() {
   renderRepChannelChart(res);
   renderRepAccountChart(res);
   renderRepDemographics(res);
+  renderRepMercadoLibre(res);
+  renderRepWhatsapp(res);
+  renderRepOrganic(res);
   fillRepMonthSelectors(res);
   renderRepCompare(res);
   renderRepDetail(res);
@@ -2944,27 +2958,168 @@ async function onRepCompareMonthChange() {
   try { const res = await repFetch(); if (res && res.ok) { repState.data.comparison = res.comparison; renderRepCompare(repState.data); } } catch (_) {}
 }
 
-function renderRepDetail(res) {
-  const key = repState.detailMonth || null;
-  let recs = (res.records || []).slice();
-  if (key) recs = recs.filter((r) => repPeriodKey(r) === key);
-  recs.sort((a, b) => ((a.year || 0) - (b.year || 0)) || (a.monthNum - b.monthNum) || ((b.spend || 0) - (a.spend || 0)));
-  if (!recs.length) { $('#repDetail').innerHTML = '<span class="hint">Sin campañas para ese filtro.</span>'; return; }
-  const head = `<div class="rep-drow rep-dhead"><span class="rep-dc-mes">Mes</span><span class="rep-dc-name">Campaña</span><span class="rep-dc-canal">Canal</span><span class="rep-dc-num">Gasto</span><span class="rep-dc-num">Impres.</span><span class="rep-dc-res">Resultado</span></div>`;
-  const rows = recs.map((r) => {
-    const gasto = r.spend != null ? (r.currency === 'USD' ? 'U$D ' + adsInt(r.spend) : adsMoney(r.spend, 'ARS')) : '—';
-    return `<div class="rep-drow">
+// etiqueta corta de mes (comparte formato con el gráfico por mes)
+function repMonthLabel(res, m) { const b = REP_MES3[m.monthNum] || m.mes; return (res.multiYear && m.year) ? b + " '" + String(m.year).slice(2) : b; }
+
+// ---- Mercado Libre: inversión vs ingresos (barras) + ROAS (línea, eje der) ----
+function renderRepMercadoLibre(res) {
+  killRepChart('ml');
+  const box = $('#repMLBox'); if (!box) return;
+  const ml = res.mercadolibre || {}; const monthly = ml.monthly || [];
+  if (!monthly.length) { box.hidden = true; return; }
+  box.hidden = false;
+  const t = ml.total || {};
+  const roasTxt = t.roas != null ? t.roas.toFixed(1).replace('.', ',') + 'x' : '—';
+  $('#repMLStats').innerHTML = [
+    adsStatCard('Inversión', adsMoney(t.inversion, 'ARS')),
+    adsStatCard('Ingresos', adsMoney(t.ingresos, 'ARS')),
+    adsStatCard('ROAS', roasTxt),
+    adsStatCard('Ventas', adsInt(t.ventas)),
+  ].join('');
+  if (typeof Chart === 'undefined') return;
+  const labels = monthly.map((m) => repMonthLabel(res, m));
+  repChartObjs.ml = new Chart($('#repChartML'), {
+    data: { labels, datasets: [
+      { type: 'bar', label: 'Inversión', data: monthly.map((m) => m.inversion), backgroundColor: '#E84A6F', yAxisID: 'y', borderRadius: 4 },
+      { type: 'bar', label: 'Ingresos', data: monthly.map((m) => m.ingresos), backgroundColor: '#2EC4B6', yAxisID: 'y', borderRadius: 4 },
+      { type: 'line', label: 'ROAS', data: monthly.map((m) => m.roas), borderColor: '#E9B949', backgroundColor: 'transparent', yAxisID: 'y1', tension: 0.3, pointRadius: 3, borderWidth: 2 },
+    ] },
+    options: adsChartOpts('dual'),
+  });
+}
+
+// ---- Embudo de WhatsApp: enviados -> entregados -> abiertos -> contestados -> contactados ----
+function renderRepWhatsapp(res) {
+  const box = $('#repWABox'); if (!box) return;
+  const t = (res.whatsapp && res.whatsapp.total) || {};
+  if (!t.enviados) { box.hidden = true; return; }
+  box.hidden = false;
+  const respRate = t.enviados ? (t.contestados / t.enviados * 100) : 0;
+  $('#repWAStats').innerHTML = [
+    adsStatCard('Enviados', adsInt(t.enviados)),
+    adsStatCard('Contestados', adsInt(t.contestados)),
+    adsStatCard('Tasa de respuesta', respRate.toFixed(1).replace('.', ',') + '%'),
+    adsStatCard('Gasto (U$D)', 'U$D ' + adsInt(t.spendUSD)),
+  ].join('');
+  const steps = [
+    ['Enviados', t.enviados, '#4c8bf5'],
+    ['Entregados', t.entregados, '#5aa0f0'],
+    ['Abiertos', t.abiertos, '#2EC4B6'],
+    ['Contestados', t.contestados, '#E9B949'],
+    ['Contactados', t.contactados, '#B87333'],
+  ];
+  const base = t.enviados || 1;
+  $('#repWAFunnel').innerHTML = steps.map(([label, val, color]) => {
+    const v = val || 0;
+    const w = Math.max(3, Math.round(v / base * 100));
+    const pctTxt = (v / base * 100).toFixed(1).replace('.', ',');
+    return `<div class="rep-funnel-step">
+      <span class="rep-funnel-label">${escapeHtml(label)}</span>
+      <span class="rep-funnel-track"><span class="rep-funnel-bar" style="width:${w}%;background:${color}"></span></span>
+      <span class="rep-funnel-val">${adsInt(v)} <small>${pctTxt}%</small></span>
+    </div>`;
+  }).join('');
+}
+
+// ---- Redes orgánicas: seguidores sumados (barras IG/FB) + alcance (líneas) ----
+function repOrgChartOpts() { const o = adsChartOpts(); o.plugins.legend.display = true; return o; }
+function renderRepOrganic(res) {
+  killRepChart('org'); killRepChart('orgReach');
+  const box = $('#repOrgBox'); if (!box) return;
+  const org = res.organic || {};
+  const ig = org.instagram || { monthly: [], total: {} };
+  const fb = org.facebook || { monthly: [], total: {} };
+  const hasAny = (ig.monthly && ig.monthly.length) || (fb.monthly && fb.monthly.length);
+  if (!hasAny) { box.hidden = true; return; }
+  box.hidden = false;
+  const note = $('#repOrgNote'); if (note) note.textContent = '· seguidores, alcance y actividad del perfil (carga manual)';
+  const it = ig.total || {}, ft = fb.total || {};
+  $('#repOrgStats').innerHTML = [
+    adsStatCard('Seguidores IG +', adsInt(it.seguidores)),
+    adsStatCard('Seguidores FB +', adsInt(ft.seguidores)),
+    adsStatCard('Visitas al perfil (IG)', adsInt(it.visitas_perfil)),
+    adsStatCard('Toques al enlace (IG)', adsInt(it.toques_enlace)),
+  ].join('');
+  if (typeof Chart === 'undefined') return;
+  // eje de meses unificado IG + FB
+  const meta = new Map();
+  [...(ig.monthly || []), ...(fb.monthly || [])].forEach((m) => { if (!meta.has(m.key)) meta.set(m.key, m); });
+  const keys = [...meta.keys()].sort((a, b) => { const x = meta.get(a), y = meta.get(b); return (x.year || 0) - (y.year || 0) || x.monthNum - y.monthNum; });
+  const labels = keys.map((k) => repMonthLabel(res, meta.get(k)));
+  const pick = (arr, field) => keys.map((k) => { const m = (arr || []).find((x) => x.key === k); return m ? (m[field] || 0) : 0; });
+  repChartObjs.org = new Chart($('#repChartOrg'), {
+    type: 'bar',
+    data: { labels, datasets: [
+      { label: 'Instagram', data: pick(ig.monthly, 'seguidores'), backgroundColor: '#E84A6F', borderRadius: 4 },
+      { label: 'Facebook', data: pick(fb.monthly, 'seguidores'), backgroundColor: '#4c8bf5', borderRadius: 4 },
+    ] },
+    options: repOrgChartOpts(),
+  });
+  repChartObjs.orgReach = new Chart($('#repChartOrgReach'), {
+    type: 'line',
+    data: { labels, datasets: [
+      { label: 'Instagram', data: pick(ig.monthly, 'alcance'), borderColor: '#E84A6F', backgroundColor: 'transparent', tension: 0.3, pointRadius: 2, borderWidth: 2 },
+      { label: 'Facebook', data: pick(fb.monthly, 'alcance'), borderColor: '#4c8bf5', backgroundColor: 'transparent', tension: 0.3, pointRadius: 2, borderWidth: 2 },
+    ] },
+    options: repOrgChartOpts(),
+  });
+}
+
+// ---- Detalle (reutilizable por "por campaña" y "por mes") ----
+function repDetailHead() {
+  return `<div class="rep-drow rep-dhead"><span class="rep-dc-mes">Mes</span><span class="rep-dc-name">Campaña</span><span class="rep-dc-canal">Canal</span><span class="rep-dc-num">Gasto</span><span class="rep-dc-num">Impres.</span><span class="rep-dc-res">Resultado</span></div>`;
+}
+function repDetailRow(r) {
+  const gasto = r.spend != null ? (r.currency === 'USD' ? 'U$D ' + adsInt(r.spend) : adsMoney(r.spend, 'ARS')) : '—';
+  let resTxt = r.resultadoRaw || r.objetivo || '';
+  if (r.canal === 'mercadolibre') { const parts = []; if (r.ingresos != null) parts.push(adsMoney(r.ingresos, 'ARS') + ' ingresos'); if (r.ventas != null) parts.push(adsInt(r.ventas) + ' ventas'); if (parts.length) resTxt = parts.join(' · '); }
+  return `<div class="rep-drow">
       <span class="rep-dc-mes">${escapeHtml(r.mes || '')}</span>
       <span class="rep-dc-name" title="${escapeHtml(r.nombre || '')}">${escapeHtml(r.nombre || '(sin nombre)')}</span>
       <span class="rep-dc-canal"><span class="rep-chip">${escapeHtml(r.canalLabel || r.canal)}</span></span>
       <span class="rep-dc-num">${gasto}</span>
       <span class="rep-dc-num">${r.impresiones != null ? adsInt(r.impresiones) : '—'}</span>
-      <span class="rep-dc-res">${escapeHtml(r.resultadoRaw || r.objetivo || '')}</span>
+      <span class="rep-dc-res">${escapeHtml(resTxt)}</span>
     </div>`;
+}
+function renderRepDetail(res) {
+  if (repState.detailView === 'month') return renderRepDetailByMonth(res);
+  const key = repState.detailMonth || null;
+  let recs = (res.records || []).slice();
+  if (key) recs = recs.filter((r) => repPeriodKey(r) === key);
+  recs.sort((a, b) => ((a.year || 0) - (b.year || 0)) || (a.monthNum - b.monthNum) || ((b.spend || 0) - (a.spend || 0)));
+  if (!recs.length) { $('#repDetail').innerHTML = '<span class="hint">Sin campañas para ese filtro.</span>'; return; }
+  $('#repDetail').innerHTML = repDetailHead() + recs.map(repDetailRow).join('');
+}
+// "Estilo Excel": bloques por mes (con total del mes) y, dentro, las campañas de ese mes.
+function renderRepDetailByMonth(res) {
+  const key = repState.detailMonth || null;
+  let recs = (res.records || []).slice();
+  if (key) recs = recs.filter((r) => repPeriodKey(r) === key);
+  if (!recs.length) { $('#repDetail').innerHTML = '<span class="hint">Sin campañas para ese filtro.</span>'; return; }
+  const groups = new Map();
+  for (const r of recs) {
+    const k = repPeriodKey(r);
+    if (!groups.has(k)) groups.set(k, { year: r.year || null, monthNum: r.monthNum, mes: r.mes, recs: [] });
+    groups.get(k).recs.push(r);
+  }
+  const ordered = [...groups.values()].sort((a, b) => ((a.year || 0) - (b.year || 0)) || (a.monthNum - b.monthNum));
+  $('#repDetail').innerHTML = ordered.map((g) => {
+    const gRecs = g.recs.slice().sort((a, b) => (b.spend || 0) - (a.spend || 0));
+    let spendARS = 0, spendUSD = 0, impres = 0;
+    for (const r of gRecs) { if (r.spend != null) { if (r.currency === 'USD') spendUSD += r.spend; else spendARS += r.spend; } impres += r.impresiones || 0; }
+    const mesLbl = (res.multiYear && g.year) ? (g.mes + ' ' + g.year) : (g.mes || ('Mes ' + g.monthNum));
+    const totTxt = adsMoney(spendARS, 'ARS') + (spendUSD ? ' · U$D ' + adsInt(spendUSD) : '') + ' · ' + adsInt(impres) + ' impres. · ' + gRecs.length + ' camp.';
+    return `<div class="rep-month-block"><div class="rep-month-head"><span class="rep-month-name">${escapeHtml(mesLbl)}</span><span class="rep-month-tot">${escapeHtml(totTxt)}</span></div>${repDetailHead()}${gRecs.map(repDetailRow).join('')}</div>`;
   }).join('');
-  $('#repDetail').innerHTML = head + rows;
 }
 function onRepDetailMonthChange() { repState.detailMonth = $('#repDetailMonth').value; if (repState.data) renderRepDetail(repState.data); }
+function onRepDetailViewClick(e) {
+  const b = e.target.closest('.rep-tab'); if (!b) return;
+  repState.detailView = b.dataset.detailview || 'campaign';
+  $$('#repDetailViewTabs .rep-tab').forEach((x) => x.classList.toggle('active', x === b));
+  if (repState.data) renderRepDetail(repState.data);
+}
 
 let adsPlatformFilter = 'all';
 let adsLastOverview = null;
@@ -3413,7 +3568,7 @@ function renderReportStats(rep) {
 }
 
 function adsChartOpts(kind) {
-  const dim = '#9aa3b2', grid = 'rgba(255,255,255,0.07)';
+  const dim = '#9aa3b2', grid = 'rgba(128,140,160,0.18)';
   const base = { responsive: true, maintainAspectRatio: true, interaction: { intersect: false, mode: 'index' },
     plugins: { legend: { display: false, labels: { color: dim, boxWidth: 12, font: { size: 11 } } } } };
   if (kind === 'pie') { base.plugins.legend = { display: true, position: 'bottom', labels: { color: dim, boxWidth: 12, font: { size: 11 } } }; return base; }
@@ -3701,7 +3856,7 @@ async function adsListAccounts() {
     const res = await window.api.adsListAccounts(token);
     if (!res.ok) { msg.textContent = res.error; msg.hidden = false; return; }
     const sel = $('#adsAccountSelect');
-    sel.innerHTML = '';
+    sel.replaceChildren();
     for (const a of res.accounts) {
       const o = document.createElement('option');
       o.value = a.id;
@@ -3790,7 +3945,7 @@ async function adsSharkList() {
     const res = await window.api.adsListAccounts(token);
     if (!res.ok) { msg.textContent = res.error; msg.hidden = false; return; }
     const sel = $('#adsSharkAccountSelect');
-    sel.innerHTML = '';
+    sel.replaceChildren();
     for (const a of res.accounts) {
       const o = document.createElement('option');
       o.value = a.id;

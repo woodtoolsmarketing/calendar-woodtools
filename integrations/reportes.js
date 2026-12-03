@@ -42,6 +42,18 @@ function parseIntLoose(s) {
   return d ? parseInt(d, 10) : null;
 }
 
+/** Número con decimales (maneja % y coma es-AR). '38.80%' -> 38.8, '16,5%' -> 16.5. 'x'/'' -> null. */
+function parseFloatLoose(s) {
+  const t = norm(s);
+  if (t === '' || t.toLowerCase() === 'x') return null;
+  let d = t.replace(/[^\d.,-]/g, '');
+  if (d === '' || d === '-' || d === '.' || d === ',') return null;
+  if (d.includes(',') && d.includes('.')) d = d.replace(/\./g, '').replace(',', '.');
+  else if (d.includes(',')) d = d.replace(',', '.');
+  const n = Number(d);
+  return isFinite(n) ? n : null;
+}
+
 /** '69 mensajes' -> {raw, count:69, tipo:'mensajes'}; '6.610 clicks' -> {count:6610, tipo:'clicks'} */
 function parseResult(s) {
   const t = norm(s);
@@ -102,6 +114,8 @@ const ORGANIC = {
     ['facebook', { seguidores: 26, interacc_seg: 27, interacc_noseg: 28, alcance: 29, vis_seg: 30, vis_noseg: 31 }],
   ],
 };
+// Campos del bloque orgánico que son PORCENTAJES (no cuentas): se parsean como float para no mutilarlos.
+const ORG_PCT = new Set(['interacc_seg', 'interacc_noseg', 'vis_seg', 'vis_noseg']);
 
 function cell(row, idx) { return (row && idx < row.length) ? row[idx] : null; }
 
@@ -164,7 +178,7 @@ function parseSheetRows(rows, account) {
     for (const [plat, f] of orgs) {
       const vals = {};
       let any = false;
-      for (const k of Object.keys(f)) { const v = parseIntLoose(cell(row, f[k])); vals[k] = v; if (v != null) any = true; }
+      for (const k of Object.keys(f)) { const v = ORG_PCT.has(k) ? parseFloatLoose(cell(row, f[k])) : parseIntLoose(cell(row, f[k])); vals[k] = v; if (v != null) any = true; }
       if (any) organic.push(Object.assign({ account, year: anio, mes, monthNum: mesNum, plataforma: plat }, vals));
     }
   }
@@ -318,10 +332,99 @@ function aggregateDemographics(records, filter) {
   return { genero: generoOut, edad: edadArr, ubicacion: ubicArr, base: { edad: wEdad, genero: wGen, ubicacion: wUbic } };
 }
 
+// ===================================================================
+// Mercado Libre: inversión vs ingresos + ROAS, por período (solo WT tiene este canal)
+// ===================================================================
+function mercadolibreMonthly(records, filter) {
+  const f = Object.assign({}, filter, { canal: 'mercadolibre' });
+  const byPer = new Map();
+  for (const r of records || []) {
+    if (!matches(r, f)) continue;
+    if (r.monthNum == null) continue;
+    const key = periodKey(r.year, r.monthNum);
+    if (!byPer.has(key)) byPer.set(key, { year: r.year || null, monthNum: r.monthNum, inversion: 0, ingresos: 0, ventas: 0, impresiones: 0, clics: 0, campaigns: 0 });
+    const o = byPer.get(key);
+    o.inversion += r.spend || 0; o.ingresos += r.ingresos || 0; o.ventas += r.ventas || 0;
+    o.impresiones += r.impresiones || 0; o.clics += r.clics || 0; o.campaigns += 1;
+  }
+  return [...byPer.values()]
+    .sort((a, b) => (a.year || 0) - (b.year || 0) || a.monthNum - b.monthNum)
+    .map((o) => Object.assign(o, { key: periodKey(o.year, o.monthNum), mes: MESES_CAP[o.monthNum - 1], roas: o.inversion ? o.ingresos / o.inversion : null }));
+}
+function mercadolibreTotal(monthlyArr) {
+  const t = (monthlyArr || []).reduce((a, m) => {
+    a.inversion += m.inversion; a.ingresos += m.ingresos; a.ventas += m.ventas; a.impresiones += m.impresiones; a.clics += m.clics; a.campaigns += m.campaigns; return a;
+  }, { inversion: 0, ingresos: 0, ventas: 0, impresiones: 0, clics: 0, campaigns: 0 });
+  t.roas = t.inversion ? t.ingresos / t.inversion : null;
+  return t;
+}
+
+// ===================================================================
+// Embudo de WhatsApp: enviados -> entregados -> abiertos -> contestados -> contactados (solo WT; en U$D)
+// ===================================================================
+const WA_STEPS = ['enviados', 'entregados', 'abiertos', 'contestados', 'contactados'];
+function whatsappFunnel(records, filter) {
+  const f = Object.assign({}, filter, { canal: 'whatsapp' });
+  const total = { enviados: 0, entregados: 0, abiertos: 0, contestados: 0, contactados: 0, spendUSD: 0, campaigns: 0 };
+  const byPer = new Map();
+  for (const r of records || []) {
+    if (!matches(r, f)) continue;
+    for (const k of WA_STEPS) total[k] += r[k] || 0;
+    if (r.currency === 'USD' && r.spend != null) total.spendUSD += r.spend;
+    total.campaigns += 1;
+    if (r.monthNum != null) {
+      const key = periodKey(r.year, r.monthNum);
+      if (!byPer.has(key)) byPer.set(key, { year: r.year || null, monthNum: r.monthNum, enviados: 0, entregados: 0, abiertos: 0, contestados: 0, contactados: 0 });
+      const o = byPer.get(key);
+      for (const k of WA_STEPS) o[k] += r[k] || 0;
+    }
+  }
+  const monthly = [...byPer.values()]
+    .sort((a, b) => (a.year || 0) - (b.year || 0) || a.monthNum - b.monthNum)
+    .map((o) => Object.assign(o, { key: periodKey(o.year, o.monthNum), mes: MESES_CAP[o.monthNum - 1] }));
+  return { total, monthly };
+}
+
+// ===================================================================
+// Redes orgánicas: crecimiento mensual por plataforma (IG / FB).
+// Solo métricas de CUENTA confiables (seguidores, alcance, visitas, toques).
+// El alcance orgánico siempre es de miles; un valor < 1000 es un % mal cargado en el Excel -> se ignora.
+// ===================================================================
+const ORG_COUNT = ['seguidores', 'alcance', 'visitas_perfil', 'toques_enlace'];
+function organicMonthly(organicRecords, filter) {
+  filter = filter || {};
+  const plats = {};
+  for (const r of organicRecords || []) {
+    if (filter.account && r.account !== filter.account) continue;
+    if (r.monthNum == null) continue;
+    const plat = r.plataforma || '?';
+    if (!plats[plat]) plats[plat] = new Map();
+    const m = plats[plat];
+    const key = periodKey(r.year, r.monthNum);
+    if (!m.has(key)) m.set(key, { year: r.year || null, monthNum: r.monthNum, seguidores: 0, alcance: 0, visitas_perfil: 0, toques_enlace: 0 });
+    const o = m.get(key);
+    o.seguidores += r.seguidores || 0;
+    if (r.alcance != null && r.alcance >= 1000) o.alcance += r.alcance; // guard anti-% mal cargado
+    o.visitas_perfil += r.visitas_perfil || 0;
+    o.toques_enlace += r.toques_enlace || 0;
+  }
+  const out = {};
+  for (const plat of Object.keys(plats)) {
+    const arr = [...plats[plat].values()]
+      .sort((a, b) => (a.year || 0) - (b.year || 0) || a.monthNum - b.monthNum)
+      .map((o) => Object.assign(o, { key: periodKey(o.year, o.monthNum), mes: MESES_CAP[o.monthNum - 1] }));
+    const total = arr.reduce((a, m) => { for (const k of ORG_COUNT) a[k] += m[k]; return a; }, { seguidores: 0, alcance: 0, visitas_perfil: 0, toques_enlace: 0 });
+    out[plat] = { monthly: arr, total };
+  }
+  return out;
+}
+
 module.exports = {
   // normalización
-  norm, monthNum, parseMoney, parseIntLoose, parseResult, parseEdad, parseGenero, parseUbicacion, parseSheetRows,
+  norm, monthNum, parseMoney, parseIntLoose, parseFloatLoose, parseResult, parseEdad, parseGenero, parseUbicacion, parseSheetRows,
   MESES_CAP, CHANNELS, ORGANIC,
   // agregación / comparación
   emptyAgg, aggregate, matches, periodKey, monthlyTotals, channelTotals, accountTotals, compareMonthVsRest, aggregateDemographics, pct,
+  // secciones nuevas (Mercado Libre / WhatsApp / orgánico)
+  mercadolibreMonthly, mercadolibreTotal, whatsappFunnel, organicMonthly,
 };

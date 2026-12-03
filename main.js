@@ -2762,7 +2762,8 @@ ipcMain.handle('rep:getReport', (_e, payload) => {
     const p = payload || {};
     const account = (p.account === 'WT' || p.account === 'Shark') ? p.account : null; // null = ambas
     const canal = p.canal || null;
-    const all = reportesStore.allCampaigns();
+    const store = reportesStore.read();
+    const all = store.campaigns.concat(store.live);
     const filter = {};
     if (account) filter.account = account;
     if (canal) filter.canal = canal;
@@ -2776,7 +2777,13 @@ ipcMain.handle('rep:getReport', (_e, payload) => {
     // compareMonth = clave de período (p.ej. '2026-3'); devuelve null si no existe en el filtro actual.
     const comparison = p.compareMonth ? reportes.compareMonthVsRest(all, String(p.compareMonth), filter) : null;
     const records = all.filter((c) => reportes.matches(c, filter)); // mismo filtro que los agregados
-    return { ok: true, account, canal, monthly, channels, accounts, demographics, comparison, months, multiYear, records };
+    // Secciones nuevas: respetan SOLO el filtro de cuenta (cada una es su propio canal/fuente).
+    const accFilter = account ? { account } : {};
+    const mlMonthly = reportes.mercadolibreMonthly(all, accFilter);
+    const mercadolibre = { monthly: mlMonthly, total: reportes.mercadolibreTotal(mlMonthly) };
+    const whatsapp = reportes.whatsappFunnel(all, accFilter);
+    const organic = reportes.organicMonthly(store.organic, accFilter);
+    return { ok: true, account, canal, monthly, channels, accounts, demographics, comparison, months, multiYear, records, mercadolibre, whatsapp, organic };
   } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
 });
 
