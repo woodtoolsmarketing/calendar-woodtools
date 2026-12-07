@@ -94,6 +94,11 @@ async function graphGetAll(pathStr, token, params, { maxPages = 50, timeout } = 
   let next = first.paging && first.paging.next;
   let pages = 1;
   while (next && pages < maxPages) {
+    // Defensa en profundidad: solo seguir la paginación si `next` apunta al host de Graph.
+    // Si por lo que fuera trajera otro host, se corta (el token viaja en esa URL → no se filtra).
+    let nextHost = '';
+    try { nextHost = new URL(next).host.toLowerCase(); } catch (_) { nextHost = ''; }
+    if (nextHost !== 'graph.facebook.com') break;
     const json = await graphGetJson(next, timeout);
     if (Array.isArray(json.data)) rows = rows.concat(json.data);
     next = json.paging && json.paging.next;

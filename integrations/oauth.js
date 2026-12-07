@@ -76,6 +76,12 @@ function authorizeLoopback({
     };
 
     const server = http.createServer((req, res) => {
+      // Solo pedidos al loopback: si el header Host no es local, podría ser otra web del navegador
+      // (o DNS rebinding) pegándole al puerto → se ignora sin tocar la conexión en curso.
+      const host = String(req.headers.host || '');
+      if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(host)) {
+        res.writeHead(404); res.end(); return;
+      }
       const u = new URL(req.url, 'http://127.0.0.1');
       const code = u.searchParams.get('code');
       const error = u.searchParams.get('error');
@@ -83,13 +89,14 @@ function authorizeLoopback({
       if (u.pathname !== cbPath || (!code && !error)) {
         res.writeHead(404); res.end(); return;
       }
+      // State incorrecto o ausente: puede ser otra pestaña/web disparando el puerto conocido.
+      // NO se cancela la conexión legítima en curso: se ignora y se sigue esperando el callback real
+      // (si nunca llega, el timeout de 5 min cierra el receptor igual).
+      if (u.searchParams.get('state') !== state) {
+        res.writeHead(404); res.end(); return;
+      }
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       if (settled) { res.end(resultPage(false, 'Esta autorización ya se procesó. Podés cerrar esta pestaña.')); return; }
-      if (u.searchParams.get('state') !== state) {
-        res.end(resultPage(false, 'La respuesta no coincide con el pedido. Volvé a tocar "Conectar" en la app.'));
-        finish(new Error('La respuesta de autorización no coincide (state). Volvé a intentar.'));
-        return;
-      }
       if (error) {
         res.end(resultPage(false, 'Cerrá esta pestaña y volvé a intentar desde el Calendario WoodTools.'));
         finish(new Error(u.searchParams.get('error_description') || error));

@@ -862,6 +862,12 @@ async function publishInner(creds, task) {
   if (!publishId || !uploadUrl) {
     throw makeError('TikTok no devolvió dónde subir el video. Se va a reintentar más tarde.', { transient: true });
   }
+  // Defensa en profundidad: la URL de subida que devuelve TikTok debe ser https (no un http:// arbitrario)
+  let uploadProto = '';
+  try { uploadProto = new URL(uploadUrl).protocol; } catch (_) { uploadProto = ''; }
+  if (uploadProto !== 'https:') {
+    throw makeError('La URL de subida de TikTok no es válida (no es https). Se va a reintentar más tarde.', { transient: true });
+  }
 
   // 3) Subir el archivo en partes (la URL de subida vale 1 hora)
   let uploadCut = false;

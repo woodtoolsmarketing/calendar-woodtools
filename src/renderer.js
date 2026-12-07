@@ -3186,9 +3186,9 @@ function adsTotalCard(label, t, cur) {
 }
 
 function adsCampaignActionBtn(c) {
-  if (c.running) return `<button type="button" class="btn-small ads-act" data-ads-action="pause" data-camp-id="${c.id}">⏸ Pausar</button>`;
+  if (c.running) return `<button type="button" class="btn-small ads-act" data-ads-action="pause" data-camp-id="${escapeHtml(c.id)}">⏸ Pausar</button>`;
   if (['PAUSED', 'CAMPAIGN_PAUSED', 'ADSET_PAUSED'].includes(c.effectiveStatus)) {
-    return `<button type="button" class="btn-small ads-act" data-ads-action="activate" data-camp-id="${c.id}">▶ Activar</button>`;
+    return `<button type="button" class="btn-small ads-act" data-ads-action="activate" data-camp-id="${escapeHtml(c.id)}">▶ Activar</button>`;
   }
   return '';
 }

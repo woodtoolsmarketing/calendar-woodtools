@@ -11,8 +11,11 @@
  *  - Nunca se pisa un archivo con datos por uno vacío, ni un campo guardado por un campo vacío
  *  - Migra automáticamente el viejo archivo cifrado (connections.dat) si existía
  *
- * Nota de seguridad: el JSON queda en carpetas del usuario de Windows
- * (solo accesibles por esa cuenta).
+ * Nota de seguridad: en disco las credenciales se CIFRAN con safeStorage (DPAPI en Windows),
+ * atado a la cuenta de Windows actual. El archivo plano viejo se migra solo en la próxima
+ * escritura. Si safeStorage no está disponible, se cae a texto plano para no bloquear el
+ * guardado. OJO: al estar atado al perfil, las copias (espejo/instantáneas) dejan de ser
+ * portables a otra PC o cuenta de Windows; la recuperación en la MISMA PC sigue funcionando.
  */
 const { app, safeStorage } = require('electron');
 const fs = require('fs');
@@ -38,11 +41,39 @@ function hasData(obj) {
   return !!obj && typeof obj === 'object' && Object.keys(obj).length > 0;
 }
 
+// En disco los datos pueden estar en dos formatos: el SOBRE cifrado
+// { v:2, enc:'safeStorage', data:'<base64>' } o el JSON plano viejo (objeto con las plataformas).
+// decodeText devuelve SIEMPRE el objeto de datos; lanza si no se puede leer/descifrar
+// (una copia cifrada en otro perfil de Windows cae acá y el llamador la trata como ilegible).
+function decodeText(txt) {
+  const parsed = JSON.parse(txt); // lanza si está corrupto
+  if (parsed && typeof parsed === 'object' && parsed.enc === 'safeStorage' && typeof parsed.data === 'string') {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('cifrado no disponible en este perfil de Windows');
+    const json = safeStorage.decryptString(Buffer.from(parsed.data, 'base64'));
+    return JSON.parse(json);
+  }
+  return parsed; // formato plano viejo (se re-cifra en la próxima escritura)
+}
+
+// Serializa para guardar: cifra con safeStorage (DPAPI) si está disponible; si no, cae a JSON
+// plano para no bloquear el guardado (mismo comportamiento que la versión anterior).
+function encodeDoc(data) {
+  try {
+    if (safeStorage.isEncryptionAvailable()) {
+      const enc = safeStorage.encryptString(JSON.stringify(data));
+      return JSON.stringify({ v: 2, enc: 'safeStorage', data: enc.toString('base64') });
+    }
+  } catch (e) {
+    console.error('[credentials] no se pudo cifrar, se guarda en texto plano:', e.message);
+  }
+  return JSON.stringify(data, null, 2);
+}
+
 function parseFile(p) {
   if (!fs.existsSync(p)) return null;
   const txt = fs.readFileSync(p, 'utf-8');
   if (!txt.trim()) return null;
-  return JSON.parse(txt); // lanza si está corrupto
+  return decodeText(txt); // descifra si hace falta; lanza si corrupto o ilegible
 }
 
 function tryParse(p) {
@@ -152,7 +183,7 @@ function writeSnapshot(text) {
 
 // Escribe principal + backup + espejo + instantánea del día
 function writeRaw(data) {
-  const text = JSON.stringify(data, null, 2);
+  const text = encodeDoc(data);
   try { if (fs.existsSync(file)) fs.copyFileSync(file, bak); } catch (_) {}
   atomicWrite(file, text);
   try { atomicWrite(mirror, text); } catch (e) { console.error('[credentials] espejo falló:', e.message); }
@@ -206,7 +237,7 @@ function scrubCopies(mutator) {
       if (!fs.existsSync(t)) continue;
       const d = parseFile(t);
       if (!d || typeof d !== 'object') continue;
-      if (mutator(d)) atomicWrite(t, JSON.stringify(d, null, 2));
+      if (mutator(d)) atomicWrite(t, encodeDoc(d));
     } catch (e) {
       console.error('[credentials] no se pudo limpiar una copia:', e.message);
     }
