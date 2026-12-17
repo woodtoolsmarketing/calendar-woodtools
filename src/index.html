@@ -90,6 +90,8 @@
         <div class="legal-links">
           <a href="#" data-link="privacyUrl">Política de privacidad</a> · <a href="#" data-link="termsUrl">Términos</a>
           <span id="appVersion" class="app-version"></span>
+          <span class="app-update-sep">·</span>
+          <a href="#" id="btnCheckUpdates" class="app-update-link">Buscar actualizaciones</a>
         </div>
       </div>
     </aside>
@@ -954,6 +956,42 @@
           <button type="button" id="btnRefreshStatus" class="btn-ghost">🔄 Verificar ahora</button>
         </div>
         <div id="statusGrid" class="status-grid"></div>
+
+        <!-- Pasar las conexiones a otra PC (archivo cifrado) -->
+        <div class="section-title section-gap">Pasar las conexiones a otra PC</div>
+        <p class="hint section-sub">Generá un archivo <strong>.txt protegido con una contraseña</strong> y pasalo vos a la otra computadora (WhatsApp, mail o pendrive). En esa PC se instala el programa y se importa el archivo con la misma contraseña: queda todo conectado (redes + Publicidad) sin reconectar nada. Aunque sea un .txt va cifrado: si lo abrís sin la contraseña es ilegible. <strong>El archivo lleva tus tokens</strong>: usá una contraseña larga, compartilo sólo con gente de confianza y no lo subas a ningún lado público.</p>
+        <div class="conn-transfer">
+          <button type="button" id="btnExportConns" class="btn-ghost">📤 Exportar conexiones</button>
+          <button type="button" id="btnImportConns" class="btn-ghost">📥 Importar conexiones</button>
+        </div>
+
+        <div id="exportConnBox" class="transfer-box" hidden>
+          <div class="field">
+            <label>Contraseña para el archivo</label>
+            <input type="password" id="exportPass1" autocomplete="new-password" spellcheck="false" placeholder="Elegí una contraseña larga (mínimo 8)" />
+          </div>
+          <div class="field">
+            <label>Repetí la contraseña</label>
+            <input type="password" id="exportPass2" autocomplete="new-password" spellcheck="false" placeholder="La misma otra vez" />
+          </div>
+          <div class="transfer-actions">
+            <button type="button" id="exportConnGo" class="btn-primary btn-compact">Exportar archivo</button>
+            <button type="button" id="exportConnCancel" class="btn-ghost">Cancelar</button>
+          </div>
+        </div>
+
+        <div id="importConnBox" class="transfer-box" hidden>
+          <div class="field">
+            <label>Contraseña del archivo</label>
+            <input type="password" id="importPass" autocomplete="off" spellcheck="false" placeholder="La contraseña que se usó al exportar" />
+          </div>
+          <div class="transfer-actions">
+            <button type="button" id="importConnGo" class="btn-primary btn-compact">Elegir archivo e importar</button>
+            <button type="button" id="importConnCancel" class="btn-ghost">Cancelar</button>
+          </div>
+        </div>
+
+        <div id="connTransferMsg" class="conn-transfer-msg" hidden></div>
 
         <div class="section-title section-gap">Configuración de cada red</div>
         <p class="hint section-sub">Para cada red: pegá los datos de tu app, tocá <strong>Guardar</strong> y después <strong>Conectar</strong>. Las claves secretas guardadas no se muestran: si dejás el campo vacío, se mantiene la que ya estaba.</p>

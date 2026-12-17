@@ -269,6 +269,24 @@ function clearPlatform(p) {
   return true;
 }
 
+// Importa conexiones traídas de otra PC (archivo cifrado): las plataformas del objeto
+// PISAN a las locales; las que no vienen en el objeto se mantienen intactas.
+// Devuelve la lista de plataformas efectivamente importadas.
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+function importMerge(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return [];
+  const all = readAll();
+  const imported = [];
+  for (const [k, v] of Object.entries(obj)) {
+    if (UNSAFE_KEYS.has(k)) continue; // no permitir claves peligrosas de un archivo externo
+    if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+    all[k] = v;
+    imported.push(k);
+  }
+  if (imported.length) writeAll(all);
+  return imported;
+}
+
 function summary() {
   const all = readAll();
   const out = {};
@@ -286,4 +304,4 @@ function paths() {
   return { file, bak, mirror, snapDir };
 }
 
-module.exports = { readAll, writeAll, getPlatform, setPlatform, clearFields, clearPlatform, summary, recoveryInfo, paths };
+module.exports = { readAll, writeAll, getPlatform, setPlatform, clearFields, clearPlatform, importMerge, summary, recoveryInfo, paths };

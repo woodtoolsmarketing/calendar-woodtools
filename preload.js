@@ -24,6 +24,10 @@ contextBridge.exposeInMainWorld('api', {
   pasteToken: (platform, token) => ipcRenderer.invoke('conn:pasteToken', platform, token),
   disconnect: (platform) => ipcRenderer.invoke('conn:disconnect', platform),
 
+  // Pasar las conexiones a otra PC (archivo cifrado con contraseña)
+  exportConnections: (passphrase) => ipcRenderer.invoke('conn:export', passphrase),
+  importConnections: (passphrase) => ipcRenderer.invoke('conn:import', passphrase),
+
   // Estado de las conexiones
   getStatus: () => ipcRenderer.invoke('status:get'),
   refreshStatus: () => ipcRenderer.invoke('status:refresh'),
@@ -73,6 +77,7 @@ contextBridge.exposeInMainWorld('api', {
   // App
   openExternal: (url) => ipcRenderer.invoke('app:openExternal', url),
   getAppInfo: () => ipcRenderer.invoke('app:info'),
+  checkUpdates: () => ipcRenderer.invoke('app:checkUpdates'),
 });
 
 contextBridge.exposeInMainWorld('alertApi', {

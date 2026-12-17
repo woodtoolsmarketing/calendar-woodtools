@@ -1849,6 +1849,8 @@ async function openConnections(focusKey) {
   modal.hidden = false;
   if (!wasOpen) {
     CONN_PLATFORMS.forEach((p) => setConnResult(p.key, null));
+    hideTransferBoxes();
+    setTransferMsg(null);
     renderStatusGrid();
     renderConnBadges();
     await Promise.all([
@@ -1867,10 +1869,120 @@ function closeConnections() {
   // No dejar tokens pegados ni claves escritas en pantalla
   $$('#connModal [data-role="pasteInput"]').forEach((ta) => { ta.value = ''; });
   $$('#connModal input[type="password"]').forEach((inp) => { inp.value = ''; });
+  // Cerrar las cajas de traspaso y limpiar el aviso
+  hideTransferBoxes();
+  setTransferMsg(null);
   // Si el formulario sigue abierto, refrescar lo que depende de las conexiones
   if (!$('#modal').hidden) {
     if (tiktokComposer.visible) loadTiktokComposer();
     syncYtBlock();
+  }
+}
+
+// --------------------------------------------------------------------------
+// Pasar las conexiones a otra PC (export/import cifrado) + actualización de la app
+// --------------------------------------------------------------------------
+function setTransferMsg(text, kind) {
+  const el = $('#connTransferMsg');
+  if (!el) return;
+  if (!text) { el.hidden = true; el.textContent = ''; el.className = 'conn-transfer-msg'; return; }
+  el.textContent = text;
+  el.className = 'conn-transfer-msg' + (kind ? ' is-' + kind : '');
+  el.hidden = false;
+}
+
+function hideTransferBoxes() {
+  const exp = $('#exportConnBox'); const imp = $('#importConnBox');
+  if (exp) exp.hidden = true;
+  if (imp) imp.hidden = true;
+  ['#exportPass1', '#exportPass2', '#importPass'].forEach((sel) => { const i = $(sel); if (i) i.value = ''; });
+}
+
+function toggleTransferBox(which) {
+  const exp = $('#exportConnBox'); const imp = $('#importConnBox');
+  setTransferMsg(null);
+  const target = which === 'export' ? exp : imp;
+  const show = target.hidden;
+  hideTransferBoxes();
+  target.hidden = !show;
+  if (!target.hidden) { const f = $(which === 'export' ? '#exportPass1' : '#importPass'); if (f) f.focus(); }
+}
+
+async function doExportConns() {
+  const p1 = $('#exportPass1').value;
+  const p2 = $('#exportPass2').value;
+  if (p1.length < 8) { setTransferMsg('La contraseña tiene que tener al menos 8 caracteres (mejor una frase larga).', 'err'); return; }
+  if (p1 !== p2) { setTransferMsg('Las dos contraseñas no coinciden.', 'err'); return; }
+  const btn = $('#exportConnGo');
+  btn.disabled = true; const prev = btn.textContent; btn.textContent = 'Exportando…';
+  try {
+    const res = await window.api.exportConnections(p1);
+    if (res && res.ok) {
+      hideTransferBoxes();
+      setTransferMsg('✅ Archivo .txt guardado con ' + res.count + ' conexiones' + (res.ads ? ' (incluye Publicidad)' : '') + '. Pasalo a la otra PC y acordate la contraseña: sin ella el archivo es ilegible.', 'ok');
+    } else if (res && res.canceled) {
+      setTransferMsg(null);
+    } else {
+      setTransferMsg('No se pudo exportar: ' + ((res && res.error) || 'error desconocido'), 'err');
+    }
+  } catch (e) {
+    setTransferMsg('No se pudo exportar: ' + errMsg(e), 'err');
+  } finally {
+    btn.disabled = false; btn.textContent = prev;
+  }
+}
+
+async function doImportConns() {
+  const pass = $('#importPass').value;
+  if (!pass) { setTransferMsg('Escribí la contraseña del archivo.', 'err'); return; }
+  const btn = $('#importConnGo');
+  btn.disabled = true; const prev = btn.textContent; btn.textContent = 'Importando…';
+  try {
+    const res = await window.api.importConnections(pass);
+    if (res && res.ok) {
+      hideTransferBoxes();
+      const n = (res.platforms || []).length;
+      setTransferMsg('✅ Se importaron ' + n + ' conexiones' + (res.adsApplied ? ' + cuentas de Publicidad' : '') + '. Verificá el estado de las APIs acá arriba con 🔄 Verificar ahora.', 'ok');
+      await loadStatus();
+      CONN_PLATFORMS.forEach((p) => loadConnection(p.key));
+      renderConnBadges();
+    } else if (res && res.canceled) {
+      setTransferMsg(null);
+    } else {
+      setTransferMsg('No se pudo importar: ' + ((res && res.error) || 'error desconocido'), 'err');
+    }
+  } catch (e) {
+    setTransferMsg('No se pudo importar: ' + errMsg(e), 'err');
+  } finally {
+    btn.disabled = false; btn.textContent = prev;
+  }
+}
+
+async function checkAppUpdates(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  const link = $('#btnCheckUpdates');
+  if (link.classList.contains('is-busy')) return;
+  const prev = link.textContent;
+  link.textContent = 'Buscando…';
+  link.classList.add('is-busy');
+  try {
+    const res = await window.api.checkUpdates();
+    if (res && res.ok) {
+      if (res.available) {
+        alert('Hay una versión nueva (v' + res.latest + '). Se está descargando sola; te voy a avisar cuando esté lista para instalar.');
+      } else {
+        alert('Ya tenés la última versión' + (res.current ? ' (v' + res.current + ')' : '') + '.');
+      }
+    } else if (res && res.dev) {
+      alert(res.error);
+    } else {
+      alert('No se pudo buscar actualizaciones: ' + ((res && res.error) || 'error desconocido'));
+    }
+  } catch (err) {
+    alert('No se pudo buscar actualizaciones: ' + errMsg(err));
+  } finally {
+    link.textContent = prev;
+    link.classList.remove('is-busy');
   }
 }
 
@@ -2179,6 +2291,15 @@ function wire() {
   closeOnBackdrop('#connModal', closeConnections);
   $('#btnRefreshStatus').onclick = refreshStatusNow;
   $('#connModal').addEventListener('click', onConnModalClick);
+
+  // Pasar conexiones a otra PC + actualización manual de la app
+  $('#btnExportConns').onclick = () => toggleTransferBox('export');
+  $('#btnImportConns').onclick = () => toggleTransferBox('import');
+  $('#exportConnCancel').onclick = () => { hideTransferBoxes(); setTransferMsg(null); };
+  $('#importConnCancel').onclick = () => { hideTransferBoxes(); setTransferMsg(null); };
+  $('#exportConnGo').onclick = doExportConns;
+  $('#importConnGo').onclick = doImportConns;
+  $('#btnCheckUpdates').onclick = checkAppUpdates;
 
   // Publicidad (Meta/Instagram Ads)
   $('#btnAds').onclick = () => openAds();

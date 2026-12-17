@@ -7,6 +7,7 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, Notification, nativeImage, dialog, shell, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const { pathToFileURL } = require('url');
 const store = require('./store');
 const Recurrence = require('./recurrence');
@@ -71,6 +72,7 @@ function isAutoStartOn() {
 
 let mainWindow = null;
 let tray = null;
+let appUpdater = null; // se setea en setupAutoUpdate() (solo en la app instalada); lo usa el botón "Buscar actualizaciones"
 let isQuitting = false;
 const alertWindows = new Map(); // taskId -> BrowserWindow
 
@@ -1027,6 +1029,163 @@ ipcMain.handle('app:info', () => ({
   facebookRedirectUri: FACEBOOK_REDIRECT_URI,
   version: app.getVersion(),
 }));
+
+// ----------------------------------------------------------------------------
+// Pasar las conexiones a otra PC (archivo .txt protegido con contraseña) + update manual
+// El instalador público NUNCA lleva tokens: viajan sólo en este archivo, que genera
+// y comparte el usuario por fuera (WhatsApp/mail/pendrive). Aunque la extensión sea .txt,
+// el contenido va CIFRADO: scrypt (de la contraseña) + AES-256-GCM (portable, abre en
+// cualquier PC, independiente de DPAPI). El archivo lleva TODO lo necesario para quedar
+// conectado: las credenciales de todas las redes (connections.json, incluye metaAds y
+// googleAds) + el ruteo de cuentas de Publicidad (accountConn de adsStore: WoodTools/Shark).
+// ----------------------------------------------------------------------------
+const CONN_EXPORT_MAGIC = 'WTCONEX';
+const CONN_EXPORT_V = 1;
+const CONN_EXPORT_MIN_PASS = 8; // mínimo de la contraseña: el archivo lleva tokens de producción
+// Parámetros de scrypt FIJOS. No se leen del archivo a propósito: así nadie puede inflar el costo
+// para colgar el proceso al importar. N=2^17 sigue la guía de OWASP para datos de alto valor.
+const SCRYPT_PARAMS = { N: 131072, r: 8, p: 1, maxmem: 200 * 1024 * 1024 };
+
+const scryptAsync = (password, salt, keylen, opts) => new Promise((resolve, reject) => {
+  crypto.scrypt(password, salt, keylen, opts, (err, dk) => (err ? reject(err) : resolve(dk)));
+});
+
+async function encryptConnections(dataObj, passphrase) {
+  const plaintext = Buffer.from(JSON.stringify(dataObj), 'utf-8');
+  const salt = crypto.randomBytes(16);
+  const iv = crypto.randomBytes(12);
+  const key = await scryptAsync(Buffer.from(String(passphrase), 'utf-8'), salt, 32, SCRYPT_PARAMS);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const ct = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  const env = {
+    magic: CONN_EXPORT_MAGIC, v: CONN_EXPORT_V, app: 'calendario-woodtools',
+    kdf: 'scrypt', N: SCRYPT_PARAMS.N, r: SCRYPT_PARAMS.r, p: SCRYPT_PARAMS.p, cipher: 'aes-256-gcm',
+    salt: salt.toString('base64'), iv: iv.toString('base64'),
+    tag: tag.toString('base64'), data: ct.toString('base64'),
+    exportedAt: new Date().toISOString(),
+  };
+  return JSON.stringify(env, null, 2);
+}
+
+async function decryptConnections(fileText, passphrase) {
+  let env;
+  try { env = JSON.parse(fileText); } catch (_) { throw new Error('El archivo no es válido (no se pudo leer el contenido protegido).'); }
+  if (!env || env.magic !== CONN_EXPORT_MAGIC || !env.data || !env.salt || !env.iv || !env.tag) {
+    throw new Error('El archivo no es un export de conexiones de Calendario WoodTools.');
+  }
+  const salt = Buffer.from(String(env.salt), 'base64');
+  const iv = Buffer.from(String(env.iv), 'base64');
+  const tag = Buffer.from(String(env.tag), 'base64');
+  const ct = Buffer.from(String(env.data), 'base64');
+  // Parámetros FIJOS (NO los del archivo): el que lo generó usó estos mismos; descarta DoS por costo inflado.
+  const key = await scryptAsync(Buffer.from(String(passphrase), 'utf-8'), salt, 32, SCRYPT_PARAMS);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAuthTag(tag);
+  let pt;
+  try {
+    pt = Buffer.concat([decipher.update(ct), decipher.final()]); // lanza si la contraseña es incorrecta o el archivo fue modificado
+  } catch (_) {
+    throw new Error('Contraseña incorrecta o archivo dañado.');
+  }
+  let obj;
+  try { obj = JSON.parse(pt.toString('utf-8')); } catch (_) { throw new Error('El contenido del archivo no es válido.'); }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('El contenido del archivo no es válido.');
+  return obj;
+}
+
+// Exporta TODO lo necesario (credenciales de todas las redes + ruteo de cuentas de Publicidad)
+// a un archivo .txt protegido con contraseña, elegido por el usuario.
+ipcMain.handle('conn:export', async (_e, passphrase) => {
+  try {
+    const pass = String(passphrase == null ? '' : passphrase);
+    if (pass.length < CONN_EXPORT_MIN_PASS) return { ok: false, error: `La contraseña tiene que tener al menos ${CONN_EXPORT_MIN_PASS} caracteres.` };
+    const creds = credentials.readAll();
+    if (!creds || !Object.keys(creds).length) return { ok: false, error: 'No hay conexiones guardadas para exportar.' };
+    // Ruteo de cuentas de Publicidad (WoodTools/Shark). El TOKEN de ads ya va en creds (metaAds/googleAds).
+    let ads = null;
+    try { const a = adsStore.read(); ads = { account: a.account, accounts: a.accounts, accountConn: a.accountConn }; } catch (_) {}
+    const payload = { kind: 'woodtools-conexiones', v: CONN_EXPORT_V, credentials: creds, ads };
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: 'Guardar las conexiones (archivo .txt protegido con contraseña)',
+      defaultPath: 'conexiones-woodtools.txt',
+      filters: [{ name: 'Texto', extensions: ['txt'] }, { name: 'Todos', extensions: ['*'] }],
+    });
+    if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+    const text = await encryptConnections(payload, pass);
+    const tmp = res.filePath + '.tmp';
+    fs.writeFileSync(tmp, text, 'utf-8');
+    fs.renameSync(tmp, res.filePath); // escritura atómica: no deja el archivo a medias
+    return { ok: true, path: res.filePath, count: Object.keys(creds).length, ads: !!(ads && ads.accountConn && Object.keys(ads.accountConn).length) };
+  } catch (e) {
+    return { ok: false, error: errMsg(e) };
+  }
+});
+
+// Importa conexiones desde el archivo .txt protegido (en la otra PC) y las aplica a todo:
+// credenciales de las redes (pisan por plataforma) + ruteo de cuentas de Publicidad.
+ipcMain.handle('conn:import', async (_e, passphrase) => {
+  try {
+    const pass = String(passphrase == null ? '' : passphrase);
+    if (!pass) return { ok: false, error: 'Escribí la contraseña del archivo.' };
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Elegí el archivo de conexiones',
+      properties: ['openFile'],
+      filters: [{ name: 'Conexiones WoodTools', extensions: ['txt', 'wtconex'] }, { name: 'Todos', extensions: ['*'] }],
+    });
+    if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true };
+    const text = fs.readFileSync(res.filePaths[0], 'utf-8');
+    const payload = await decryptConnections(text, pass); // lanza error claro si la contraseña es incorrecta
+    // Formato nuevo { credentials, ads } o viejo (el objeto es directamente las credenciales)
+    const credsObj = (payload && payload.credentials && typeof payload.credentials === 'object') ? payload.credentials : payload;
+    const platforms = credentials.importMerge(credsObj);
+    if (!platforms.length) return { ok: false, error: 'El archivo no tenía conexiones para importar.' };
+    // Aplicar el ruteo de cuentas de Publicidad (WoodTools/Shark) si vino en el archivo
+    let adsApplied = false;
+    try {
+      const incoming = payload && payload.ads;
+      if (incoming && typeof incoming === 'object') {
+        const cur = adsStore.read();
+        if (incoming.accountConn && typeof incoming.accountConn === 'object') cur.accountConn = { ...cur.accountConn, ...incoming.accountConn };
+        if (Array.isArray(incoming.accounts) && incoming.accounts.length) cur.accounts = incoming.accounts;
+        if (incoming.account && typeof incoming.account === 'object') cur.account = incoming.account;
+        adsStore.write(cur);
+        adsApplied = true;
+      }
+    } catch (e) { console.error('[conn:import] no se pudo aplicar el ruteo de ads:', errMsg(e)); }
+    refreshInBackground(); // revalida tokens y emite status:changed
+    return { ok: true, platforms, adsApplied };
+  } catch (e) {
+    return { ok: false, error: errMsg(e) };
+  }
+});
+
+// Compara dos versiones "a.b.c" → true si a es estrictamente mayor que b
+function semverGt(a, b) {
+  const pa = String(a).split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b).split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) > (pb[i] || 0)) return true;
+    if ((pa[i] || 0) < (pb[i] || 0)) return false;
+  }
+  return false;
+}
+
+// Buscar actualizaciones de la app a pedido (botón). En desarrollo no hay updates.
+ipcMain.handle('app:checkUpdates', async () => {
+  if (!app.isPackaged || !appUpdater) {
+    return { ok: false, dev: true, error: 'Las actualizaciones sólo funcionan en la app instalada (no en modo desarrollo).' };
+  }
+  try {
+    const r = await appUpdater.checkForUpdates();
+    const current = app.getVersion();
+    const latest = r && r.updateInfo && r.updateInfo.version ? String(r.updateInfo.version) : null;
+    const available = !!(latest && semverGt(latest, current));
+    return { ok: true, current, latest, available };
+  } catch (e) {
+    return { ok: false, error: errMsg(e) };
+  }
+});
 
 // ----------------------------------------------------------------------------
 // Publicación de contenido (automática y manual): por red, sin duplicar y con reintentos
@@ -2800,6 +2959,7 @@ function setupAutoUpdate() {
     console.error('[update] electron-updater no disponible:', e && e.message);
     return;
   }
+  appUpdater = autoUpdater; // lo usa el botón manual "Buscar actualizaciones" (IPC app:checkUpdates)
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
 

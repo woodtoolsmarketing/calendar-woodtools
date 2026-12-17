@@ -467,6 +467,21 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .conn-info:empty { display: none; }
 .conn-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
+/* Pasar las conexiones a otra PC (export/import cifrado) */
+.conn-transfer { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.transfer-box { margin-top: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-2); }
+.transfer-box .field { margin-bottom: 8px; }
+.transfer-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.conn-transfer-msg { margin-top: 10px; font-size: 12.5px; border-radius: 8px; padding: 8px 10px; line-height: 1.45; white-space: pre-wrap; }
+.conn-transfer-msg.is-ok { background: var(--ok-bg); color: var(--ok-text); }
+.conn-transfer-msg.is-err { background: var(--warn-bg); color: var(--warn-text); }
+
+/* Link "Buscar actualizaciones" junto a la versión */
+.app-update-sep { opacity: .7; margin-left: 6px; }
+.app-update-link { margin-left: 6px; color: var(--text-dim); text-decoration: underline; cursor: pointer; }
+.app-update-link:hover { color: var(--text); }
+.app-update-link.is-busy { opacity: .6; pointer-events: none; }
+
 .setup-hint {
   background: var(--bg-2); border: 1px dashed var(--line); border-radius: 8px;
   padding: 10px 12px; font-size: 12px; color: var(--text-dim); line-height: 1.5;
